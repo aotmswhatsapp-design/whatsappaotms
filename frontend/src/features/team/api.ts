@@ -14,7 +14,8 @@ export {
 /**
  * The PRD's three roles plus ownership, under the names the schema stores:
  * `OWNER` is the Business Owner, `ADMIN` the day-to-day admin, `MANAGER` the
- * PRD's Manager and `AGENT` the Support Agent.
+ * PRD's Manager and `AGENT` the employee who answers customers. Only the label
+ * says employee; the value the database holds stays `AGENT`.
  */
 export type TeamRole = "OWNER" | "ADMIN" | "MANAGER" | "AGENT";
 
@@ -40,14 +41,14 @@ export const ROLE_LABELS: Record<TeamRole, string> = {
   OWNER: "Owner",
   ADMIN: "Admin",
   MANAGER: "Manager",
-  AGENT: "Agent",
+  AGENT: "Employee",
 };
 
 /** What each role may do, in the words the invite form uses. */
 export const ROLE_HINTS: Record<TeamRole, string> = {
   OWNER: "Full control: the WhatsApp connection, permissions, team and roles.",
   ADMIN: "Runs campaigns, templates, the chatbot and the inbox, but cannot connect the number.",
-  MANAGER: "Runs campaigns, owns contacts and reads analytics. Hands conversations to agents.",
+  MANAGER: "Runs campaigns, owns contacts and reads analytics. Hands conversations to employees.",
   AGENT: "Answers conversations assigned to them and the unclaimed ones. Leaves notes.",
 };
 

@@ -84,6 +84,11 @@ function build(
     refuse?: boolean;
     /** What Meta approved it in; `en_US` is the common real value. */
     language?: string;
+    /**
+     * The rotation pool, in the order the database would return it: longest
+     * resting first. Defaults to the one employee on the roster.
+     */
+    roster?: { userId: string; personalWhatsApp: string | null; fullName: string | null }[];
   } = {},
 ) {
   const sent: Record<string, unknown>[] = [];
@@ -129,6 +134,14 @@ function build(
 
         return { personalWhatsApp: null, user: { fullName: "No Number" } };
       },
+      findMany: async () =>
+        (options.roster ?? [
+          { userId: "user-2", personalWhatsApp: "919000000002", fullName: "Rekha Menon" },
+        ]).map((row) => ({
+          userId: row.userId,
+          personalWhatsApp: row.personalWhatsApp,
+          user: { fullName: row.fullName },
+        })),
     },
     messageTemplate: {
       findMany: async () =>
@@ -212,8 +225,43 @@ test("the toggle for the kind that was asked stops the alert", async () => {
   assert.equal(sent.length, 0);
 });
 
-test("a member with no number on file falls back to the owner", async () => {
+test("an unclaimed lead reaches the employee rotation, not the owner", async () => {
+  const { alerts, sent } = build();
+
+  await alerts.consider("ws-1", "c-1", "send me the details", plan());
+
+  // The owner runs the workspace; a lead belongs to the person with the
+  // designation. Reading the roster must not claim a slot either, so this is
+  // a read of the same order `RoundRobin.pick` walks.
+  assert.equal(sent.length, 1);
+  assert.equal((sent[0] as { to: string }).to, "919000000002");
+});
+
+test("an assignee with no number on file falls through to the employee", async () => {
   const { alerts, sent } = build({ assigned: "user-9" });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
+  assert.equal(sent.length, 1);
+  assert.equal((sent[0] as { to: string }).to, "919000000002");
+});
+
+test("an employee whose number cannot be dialled is passed over", async () => {
+  const { alerts, sent } = build({
+    roster: [
+      { userId: "user-3", personalWhatsApp: "98 7654 3210", fullName: "Typo Person" },
+      { userId: "user-2", personalWhatsApp: "919000000002", fullName: "Rekha Menon" },
+    ],
+  });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
+  assert.equal(sent.length, 1);
+  assert.equal((sent[0] as { to: string }).to, "919000000002");
+});
+
+test("the owner is the last resort, once no employee can be reached", async () => {
+  const { alerts, sent } = build({ roster: [] });
 
   await alerts.consider("ws-1", "c-1", "how much?", plan());
 

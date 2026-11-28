@@ -38,11 +38,12 @@ export const CONFIGURABLE_ROLES: readonly ConfigurableRole[] = [
   "AGENT",
 ];
 
-/** The PRD's names for the three roles an owner hands out. */
+/** The names the owner sees for the three roles an owner hands out. The last
+ *  one is stored as `AGENT`; the label calls that person an employee. */
 export const ROLE_TITLES: Record<ConfigurableRole, string> = {
   ADMIN: "Admin",
   MANAGER: "Manager",
-  AGENT: "Support agent",
+  AGENT: "Employee",
 };
 
 /** What each role is for, in the words the permissions screen uses. */
@@ -50,7 +51,7 @@ export const ROLE_SUMMARIES: Record<ConfigurableRole, string> = {
   ADMIN:
     "Runs the product day to day. Everything except the WhatsApp number itself, which stays with you.",
   MANAGER:
-    "Campaigns, contacts and analytics, plus the right to hand conversations to agents.",
+    "Campaigns, contacts and analytics, plus the right to hand conversations to employees.",
   AGENT: "Answers conversations and leaves notes. Sees only their own queue.",
 };
 

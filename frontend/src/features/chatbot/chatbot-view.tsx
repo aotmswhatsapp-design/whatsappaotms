@@ -188,7 +188,7 @@ export function ChatbotView() {
         ? "Your role could not be read just now. Use Retry permissions above; nothing on this screen is lost."
         : role === "ADMIN"
           ? "Read-only. You are a manager in this workspace; only its owner can change the chatbot."
-          : "Read-only. You are a support agent in this workspace; only its owner can change the chatbot.";
+          : "Read-only. You are an employee in this workspace; only its owner can change the chatbot.";
 
   const [agents, setAgents] = React.useState<BotAgent[] | null>(null);
   const [agentId, setAgentId] = React.useState<string | null>(null);

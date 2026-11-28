@@ -12,7 +12,7 @@ export default function FeaturesPage() {
       description="Campaigns, a shared inbox, chatbots, and reporting — all running on the official WhatsApp Business Cloud API."
       items={[
         "Approved template campaigns with dynamic variables",
-        "Shared inbox with agent assignment and internal notes",
+        "Shared inbox with employee assignment and internal notes",
         "Keyword and button chatbots with human handoff",
         "Consent tracking and opt-out enforcement",
         "Delivery, read, and failure analytics per campaign",

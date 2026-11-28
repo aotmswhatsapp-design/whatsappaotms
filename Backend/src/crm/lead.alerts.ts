@@ -94,6 +94,32 @@ interface Recipient {
   firstName: string;
 }
 
+/** The parts of a member an alert needs: enough to address and to greet them. */
+interface MemberRow {
+  userId: string;
+  personalWhatsApp: string | null;
+  fullName: string | null;
+}
+
+/**
+ * The person, if they can be reached.
+ *
+ * The number must be digits with the country code first — the same rule the
+ * follow-up link uses. A number Meta cannot dial is not an alert, it is a
+ * failed send in the log, so a member who fails this is passed over.
+ */
+function reachable(row: MemberRow): Recipient | null {
+  const phone = row.personalWhatsApp?.trim() ?? "";
+
+  if (!/^\d{8,15}$/.test(phone)) return null;
+
+  return {
+    userId: row.userId,
+    phone,
+    firstName: row.fullName?.trim().split(/\s+/)[0] || "there",
+  };
+}
+
 function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : "unknown failure";
 }
@@ -185,10 +211,15 @@ export class LeadAlerts {
 
     if (recent) return;
 
-    const recipient = await this.recipientOf(workspaceId, conversation.assignedToUserId);
+    const recipient = await this.recipientOf(
+      workspaceId,
+      conversation.assignedToUserId,
+      plan,
+    );
 
     // Nobody to tell is not a failure: the follow-up task strip already carries
-    // the lead, and an owner who has set no number simply gets no alert.
+    // the lead, and a workspace with no dialable number on the roster gets no
+    // alert rather than a failed send in the log.
     if (!recipient) return;
 
     const name = plan.alertTemplateName as string;
@@ -284,21 +315,31 @@ export class LeadAlerts {
   }
 
   /**
-   * The person who owns the lead, or the owner of the workspace.
+   * The person who owns the lead: its assignee, else the employee rotation
+   * would hand it to, else the owner.
    *
-   * An assignment is the answer when that member has a number on file. Falling
-   * back to the owner rather than skipping keeps a lead from going silent when
-   * the assignee has not filled their number in yet — the owner runs the
-   * workspace and can hand it on.
+   * Assignment first, because that is a decision somebody made. The rotation
+   * next, so a customer who shares details before the thread is claimed still
+   * reaches the person whose job it is — the fallback used to be the owner,
+   * and on a workspace whose owner keeps no number of their own the alert died
+   * there, with the one employee who could have answered never told anything.
+   *
+   * The owner is last: better the person who runs the workspace than a lead
+   * nobody hears about, but only once no employee can be reached. Being last
+   * is the whole point — leads belong to the people hired for them.
    */
   private async recipientOf(
     workspaceId: string,
     assignedToUserId: string | null,
+    plan: RoutingPlan,
   ): Promise<Recipient | null> {
     if (assignedToUserId) {
       const assigned = await this.memberWithNumber(workspaceId, assignedToUserId);
       if (assigned) return assigned;
     }
+
+    const rotated = await this.rotationOf(workspaceId, plan.designation, assignedToUserId);
+    if (rotated) return rotated;
 
     const workspace = await this.prisma.workspace.findUnique({
       where: { id: workspaceId },
@@ -308,6 +349,56 @@ export class LeadAlerts {
     if (!workspace || workspace.ownerId === assignedToUserId) return null;
 
     return this.memberWithNumber(workspaceId, workspace.ownerId);
+  }
+
+  /**
+   * The employee rotation would hand this lead to.
+   *
+   * The same roster and the same order `RoundRobin.pick` walks — not an owner,
+   * the plan's designation, longest-resting first, ties by id — read instead of
+   * claimed. Read, because this runs after the rotation already placed the
+   * lead: a second claim would burn a slot and hand the next lead to the wrong
+   * person. No designation means every employee is a candidate, which is also
+   * what a workspace with no routing configured means.
+   */
+  private async rotationOf(
+    workspaceId: string,
+    designation: string | null,
+    assignedToUserId: string | null,
+  ): Promise<Recipient | null> {
+    const members = await this.prisma.workspaceMember.findMany({
+      where: {
+        workspaceId,
+        role: { not: "OWNER" },
+        personalWhatsApp: { not: null },
+        ...(designation ? { designation } : {}),
+        ...(assignedToUserId ? { userId: { not: assignedToUserId } } : {}),
+      },
+      orderBy: [
+        { lastAssignedAt: { sort: "asc", nulls: "first" } },
+        { userId: "asc" },
+      ],
+      select: {
+        userId: true,
+        personalWhatsApp: true,
+        user: { select: { fullName: true } },
+      },
+    });
+
+    // Walked, not filtered in the query: the digit rule is the same one every
+    // other recipient path applies, and the first member it rejects is skipped
+    // rather than made the recipient of an alert that cannot be delivered.
+    for (const member of members) {
+      const reached = reachable({
+        userId: member.userId,
+        personalWhatsApp: member.personalWhatsApp,
+        fullName: member.user.fullName,
+      });
+
+      if (reached) return reached;
+    }
+
+    return null;
   }
 
   private async memberWithNumber(
@@ -322,16 +413,10 @@ export class LeadAlerts {
       },
     });
 
-    const phone = member?.personalWhatsApp?.trim() ?? "";
-
-    // The same rule the follow-up link uses: digits, country code first. A
-    // number Meta cannot dial is not an alert, it is a failed send in the log.
-    if (!/^\d{8,15}$/.test(phone)) return null;
-
-    return {
+    return reachable({
       userId,
-      phone,
-      firstName: member?.user.fullName?.trim().split(/\s+/)[0] || "there",
-    };
+      personalWhatsApp: member?.personalWhatsApp ?? null,
+      fullName: member?.user.fullName ?? null,
+    });
   }
 }

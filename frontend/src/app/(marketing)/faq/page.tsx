@@ -33,7 +33,7 @@ const faqs = [
   {
     question: "How do I invite my team?",
     answer:
-      "The workspace owner invites managers and support agents by email. Roles determine what each person can see and change.",
+      "The workspace owner invites managers and employees by email. Roles determine what each person can see and change.",
   },
 ];
 

@@ -72,7 +72,7 @@ export function AiView() {
         ? "Your role could not be read just now. Use Retry permissions above; nothing on this screen is lost."
         : role === "ADMIN"
           ? "Read-only. You are a manager in this workspace; only its owner can change how an agent answers."
-          : "Read-only. You are a support agent in this workspace; only its owner can change how an agent answers.";
+          : "Read-only. You are an employee in this workspace; only its owner can change how an agent answers.";
 
   const [channel, setChannel] = React.useState<Channel | null>(null);
   const [agents, setAgents] = React.useState<Agent[] | null>(null);

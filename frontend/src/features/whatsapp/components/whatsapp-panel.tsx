@@ -145,7 +145,7 @@ function WhatsAppStatusReadOnly({ role }: { role: AccessRole | null }) {
 function roleLabel(role: AccessRole): string {
   if (role === "ADMIN") return "an admin";
   if (role === "MANAGER") return "a manager";
-  if (role === "AGENT") return "a support agent";
+  if (role === "AGENT") return "an employee";
 
   return "a member";
 }
