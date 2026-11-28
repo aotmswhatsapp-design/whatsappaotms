@@ -63,6 +63,8 @@ model User {
   tasks                 FollowUpTask[] @relation("TaskAssignee")
   /// Threads this user paused the agent on by replying to one.
   aiPauses              Conversation[] @relation("AiPauseActor")
+  /// Alerts delivered to this person's own WhatsApp.
+  leadAlerts            LeadAlert[] @relation("LeadAlertRecipient")
 
   @@map("users")
 }
@@ -94,6 +96,8 @@ model Workspace {
   botFlows      BotFlow[]
   followUpTasks FollowUpTask[]
   crmSettings   CrmSettings?
+  /// Templates sent to the team about a customer's question.
+  leadAlerts    LeadAlert[]
 
   /// The owner's module toggles, one row per role and module. Absent rows fall
   /// back to the defaults in `Backend/src/workspaces/modules.ts`, so a workspace
@@ -487,6 +491,8 @@ model Conversation {
   messages   Message[]
   notes      InternalNote[]
   followUpTasks FollowUpTask[]
+  /// Every alert this thread has fired, newest last. The dedupe reads it.
+  leadAlerts LeadAlert[]
 
   @@unique([accountId, contactId])
   @@index([workspaceId, lastMessageAt])
@@ -1175,12 +1181,51 @@ model FollowUpTask {
 
 /// Same shape as BusinessProfile: the workspace id is the key. A workspace
 /// with no row reads the defaults in `crm.settings.ts`, not a seeded row.
+/// One template sent to an employee about a customer's question.
+///
+/// Written whether or not Meta accepted it, so the dedupe read has something
+/// to find and a refusal is visible afterwards instead of vanishing into a log.
+model LeadAlert {
+  id              String   @id @default(uuid()) @db.Uuid
+  workspaceId     String   @map("workspace_id") @db.Uuid
+  conversationId  String   @map("conversation_id") @db.Uuid
+  recipientUserId String?  @map("recipient_user_id") @db.Uuid
+  /// The digits the template was addressed to, kept on the row so it still
+  /// explains itself after the member's number is changed or cleared.
+  recipientPhone  String   @map("recipient_phone")
+  /// `price` or `details`: which question fired it.
+  kind            String
+  templateName    String   @map("template_name")
+  templateLanguage String  @map("template_language")
+  /// `SENT`, or `FAILED` with Meta's own sentence in `error`.
+  status          String   @default("SENT")
+  error           String?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  recipient    User?        @relation("LeadAlertRecipient", fields: [recipientUserId], references: [id], onDelete: SetNull)
+
+  @@index([conversationId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@map("lead_alerts")
+}
+
 model CrmSettings {
   workspaceId     String   @id @map("workspace_id") @db.Uuid
   leadDesignation String?  @map("lead_designation")
   autoAssign      Boolean  @default(true) @map("auto_assign")
   autoTask        Boolean  @default(true) @map("auto_task")
   taskDueHours    Int      @default(24) @map("task_due_hours")
+  /// The approved template an alert sends. Null is the off switch: with no
+  /// wording named there is nothing to send, so nothing is attempted.
+  alertTemplateName     String? @map("alert_template_name")
+  /// Meta's language code for that template (`en`, `en_US`, `hi`).
+  alertTemplateLanguage String  @default("en") @map("alert_template_language")
+  /// Which questions fire it. Both default on, so naming a template is the
+  /// only step an owner has to take.
+  alertOnPrice   Boolean @default(true) @map("alert_on_price")
+  alertOnDetails Boolean @default(true) @map("alert_on_details")
   createdAt       DateTime @default(now()) @map("created_at")
   updatedAt       DateTime @updatedAt @map("updated_at")
 

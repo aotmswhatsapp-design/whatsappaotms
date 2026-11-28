@@ -5,6 +5,7 @@ import type { StoredInbound } from "../inbox/inbox.store";
 import { PrismaService } from "../prisma/prisma.service";
 import { CrmSettingsService, type RoutingPlan } from "./crm.settings";
 import { MANUAL_REASON, NO_SIGNAL, classify } from "./interest.rules";
+import { LeadAlerts } from "./lead.alerts";
 import { RoundRobin } from "./round.robin";
 import { TasksService } from "./tasks.service";
 
@@ -45,6 +46,7 @@ export class LeadIntake {
     private readonly settings: CrmSettingsService,
     private readonly robin: RoundRobin,
     private readonly tasks: TasksService,
+    private readonly alerts: LeadAlerts,
   ) {}
 
   async consider(
@@ -69,6 +71,22 @@ export class LeadIntake {
         } catch (error) {
           this.logger.error(
             `Could not classify a lead for workspace ${account.workspaceId}: ${reasonOf(error)}`,
+          );
+        }
+
+        // After `apply`, so the alert reaches whoever the rotation just gave the
+        // lead to. Deliberately outside it: the alert follows the question, not
+        // the stage, so a manager's interest override cannot silence it.
+        try {
+          await this.alerts.consider(
+            account.workspaceId,
+            row.conversationId,
+            row.body ?? "",
+            plan,
+          );
+        } catch (error) {
+          this.logger.error(
+            `Could not alert the team for workspace ${account.workspaceId}: ${reasonOf(error)}`,
           );
         }
       }

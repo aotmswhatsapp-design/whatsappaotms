@@ -18,6 +18,11 @@ export interface RoutingPlan {
   autoAssign: boolean;
   autoTask: boolean;
   taskDueHours: number;
+  /** The approved template an alert sends, or null when the alert is off. */
+  alertTemplateName: string | null;
+  alertTemplateLanguage: string;
+  alertOnPrice: boolean;
+  alertOnDetails: boolean;
 }
 
 export interface SettingsView {
@@ -30,9 +35,22 @@ export interface SettingsView {
   taskDueHours: number;
   /** Every designation on the roster, so the screen offers real choices. */
   designations: string[];
+  alertTemplateName: string | null;
+  alertTemplateLanguage: string;
+  alertOnPrice: boolean;
+  alertOnDetails: boolean;
 }
 
-const DEFAULTS = { leadDesignation: null, autoAssign: true, autoTask: true, taskDueHours: 24 };
+const DEFAULTS = {
+  leadDesignation: null,
+  autoAssign: true,
+  autoTask: true,
+  taskDueHours: 24,
+  alertTemplateName: null,
+  alertTemplateLanguage: "en",
+  alertOnPrice: true,
+  alertOnDetails: true,
+};
 
 @Injectable()
 export class CrmSettingsService {
@@ -75,6 +93,10 @@ export class CrmSettingsService {
         autoAssign: true,
         autoTask: true,
         taskDueHours: true,
+        alertTemplateName: true,
+        alertTemplateLanguage: true,
+        alertOnPrice: true,
+        alertOnDetails: true,
       },
     });
 
@@ -93,6 +115,10 @@ export class CrmSettingsService {
       autoAssign: row.autoAssign,
       autoTask: row.autoTask,
       taskDueHours: row.taskDueHours,
+      alertTemplateName: row.alertTemplateName?.trim() || null,
+      alertTemplateLanguage: row.alertTemplateLanguage?.trim() || "en",
+      alertOnPrice: row.alertOnPrice,
+      alertOnDetails: row.alertOnDetails,
     };
   }
 
@@ -110,6 +136,10 @@ export class CrmSettingsService {
       autoTask: plan.autoTask,
       taskDueHours: plan.taskDueHours,
       designations,
+      alertTemplateName: plan.alertTemplateName,
+      alertTemplateLanguage: plan.alertTemplateLanguage,
+      alertOnPrice: plan.alertOnPrice,
+      alertOnDetails: plan.alertOnDetails,
     };
   }
 
@@ -123,6 +153,14 @@ export class CrmSettingsService {
       ...(dto.autoAssign !== undefined ? { autoAssign: dto.autoAssign } : {}),
       ...(dto.autoTask !== undefined ? { autoTask: dto.autoTask } : {}),
       ...(dto.taskDueHours !== undefined ? { taskDueHours: dto.taskDueHours } : {}),
+      ...(dto.alertTemplateName !== undefined
+        ? { alertTemplateName: dto.alertTemplateName?.trim() || null }
+        : {}),
+      ...(dto.alertTemplateLanguage !== undefined
+        ? { alertTemplateLanguage: dto.alertTemplateLanguage?.trim() || "en" }
+        : {}),
+      ...(dto.alertOnPrice !== undefined ? { alertOnPrice: dto.alertOnPrice } : {}),
+      ...(dto.alertOnDetails !== undefined ? { alertOnDetails: dto.alertOnDetails } : {}),
     };
 
     await this.prisma.crmSettings.upsert({

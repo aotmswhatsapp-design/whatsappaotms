@@ -64,4 +64,27 @@ export class CrmSettingsDto {
   @Min(1)
   @Max(720)
   taskDueHours?: number;
+
+  /**
+   * The approved template an alert sends. Null switches the alert off — with no
+   * wording named there is nothing to send, so nothing is attempted.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(512)
+  alertTemplateName?: string | null;
+
+  /** Meta's language code for that template (`en`, `en_US`, `hi`). */
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  alertTemplateLanguage?: string | null;
+
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsBoolean()
+  alertOnPrice?: boolean;
+
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsBoolean()
+  alertOnDetails?: boolean;
 }

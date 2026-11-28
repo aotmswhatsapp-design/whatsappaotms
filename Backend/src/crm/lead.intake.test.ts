@@ -5,6 +5,7 @@ import type { PrismaService } from "../prisma/prisma.service";
 import type { StoredInbound } from "../inbox/inbox.store";
 import { CrmSettingsService } from "./crm.settings";
 import { MANUAL_REASON } from "./interest.rules";
+import type { LeadAlerts } from "./lead.alerts";
 import { LeadIntake, tagsFor } from "./lead.intake";
 import { RoundRobin } from "./round.robin";
 import type { TasksService } from "./tasks.service";
@@ -75,7 +76,17 @@ function build(options: { assigned?: string | null; reason?: string | null } = {
   } as unknown as PrismaService;
 
   const settings = {
-    plan: async () => ({ designation: "Sales", autoAssign: true, autoTask: true, taskDueHours: 24 }),
+    plan: async () => ({
+      designation: "Sales",
+      storedDesignation: "Sales",
+      autoAssign: true,
+      autoTask: true,
+      taskDueHours: 24,
+      alertTemplateName: "lead_alert",
+      alertTemplateLanguage: "en",
+      alertOnPrice: true,
+      alertOnDetails: true,
+    }),
   } as unknown as CrmSettingsService;
 
   let picks = 0;
@@ -95,12 +106,20 @@ function build(options: { assigned?: string | null; reason?: string | null } = {
     },
   } as unknown as TasksService;
 
+  let alerts = 0;
+  const leadAlerts = {
+    consider: async () => {
+      alerts += 1;
+    },
+  } as unknown as LeadAlerts;
+
   return {
-    intake: new LeadIntake(prisma, settings, robin, taskService),
+    intake: new LeadIntake(prisma, settings, robin, taskService, leadAlerts),
     writes,
     tasks,
     picks: () => picks,
     creates: () => creates,
+    alerts: () => alerts,
   };
 }
 
@@ -118,6 +137,29 @@ test("an interested lead is staged, tagged, assigned and given one task", async 
   assert.equal(picks(), 1);
   assert.equal(creates(), 1);
   assert.equal((tasks[0] as { assignedToUserId: string }).assignedToUserId, "user-2");
+});
+
+test("each stored message is offered to the alert once, after the lead is routed", async () => {
+  const { intake, alerts, picks } = build();
+
+  await intake.consider({ workspaceId: "ws-1" }, [inbound]);
+
+  // The alert runs after `apply`, so it reaches whoever the rotation just gave
+  // the lead to; running it twice would double-alert one message.
+  assert.equal(picks(), 1);
+  assert.equal(alerts(), 1);
+});
+
+test("a refusal is still offered to the alert, because the question is what matters", async () => {
+  const { intake, alerts } = build();
+
+  await intake.consider({ workspaceId: "ws-1" }, [
+    { ...inbound, body: "no thanks, what is the price though" },
+  ]);
+
+  // The stage decided NOT_INTERESTED, but the alert is not the classifier's
+  // to suppress: the wording decides, and `LeadAlerts` owns that rule.
+  assert.equal(alerts(), 1);
 });
 
 test("a refusal cancels the open task and assigns nobody", async () => {

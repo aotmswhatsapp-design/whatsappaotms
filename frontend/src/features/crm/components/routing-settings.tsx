@@ -33,6 +33,10 @@ export function RoutingSettings({
   const [autoAssign, setAutoAssign] = React.useState(settings.autoAssign);
   const [autoTask, setAutoTask] = React.useState(settings.autoTask);
   const [dueHours, setDueHours] = React.useState(String(settings.taskDueHours));
+  const [alertTemplate, setAlertTemplate] = React.useState(settings.alertTemplateName ?? "");
+  const [alertLanguage, setAlertLanguage] = React.useState(settings.alertTemplateLanguage || "en");
+  const [alertPrice, setAlertPrice] = React.useState(settings.alertOnPrice);
+  const [alertDetails, setAlertDetails] = React.useState(settings.alertOnDetails);
   const [busy, setBusy] = React.useState(false);
 
   async function save(event: React.FormEvent<HTMLFormElement>) {
@@ -48,6 +52,19 @@ export function RoutingSettings({
       return;
     }
 
+    // Meta's own naming rule. Checked here so a typo is a message beside the
+    // field instead of a save that silently never sends anything.
+    const name = alertTemplate.trim();
+    if (name && !/^[a-z0-9_]{1,512}$/.test(name)) {
+      toast.push({
+        tone: "error",
+        title: "Template names use lowercase letters, digits and underscores",
+        description: "Copy the name exactly as it appears on the Templates screen.",
+        duration: 0,
+      });
+      return;
+    }
+
     setBusy(true);
 
     try {
@@ -56,10 +73,18 @@ export function RoutingSettings({
         autoAssign,
         autoTask,
         taskDueHours: hours,
+        alertTemplateName: name || null,
+        alertTemplateLanguage: alertLanguage.trim() || "en",
+        alertOnPrice: alertPrice,
+        alertOnDetails: alertDetails,
       });
 
       onSaved(next);
       setDesignation(next.leadDesignation ?? "");
+      setAlertTemplate(next.alertTemplateName ?? "");
+      setAlertLanguage(next.alertTemplateLanguage);
+      setAlertPrice(next.alertOnPrice);
+      setAlertDetails(next.alertOnDetails);
       toast.push({ tone: "success", title: "Lead routing saved" });
     } catch (caught) {
       toast.push({
@@ -155,6 +180,76 @@ export function RoutingSettings({
           />
           <span className="text-[12.5px] text-muted-foreground">hours</span>
         </div>
+      </div>
+
+      <div className="border-t border-border pt-4">
+        <Label htmlFor="alert-template">Alert the team on personal WhatsApp</Label>
+        <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+          When a customer asks about a price or about the product, a template
+          goes out from this business number to the WhatsApp of whoever the
+          lead belongs to — then to the owner if that person has no number on
+          the Team screen. Leave the template empty to switch it off.
+        </p>
+
+        <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_7rem]">
+          <input
+            className={FIELD}
+            disabled={busy}
+            id="alert-template"
+            onChange={(event) => setAlertTemplate(event.target.value)}
+            placeholder="lead_alert"
+            spellCheck={false}
+            value={alertTemplate}
+          />
+          <input
+            aria-label="Template language"
+            className={FIELD}
+            disabled={busy}
+            onChange={(event) => setAlertLanguage(event.target.value)}
+            placeholder="en"
+            spellCheck={false}
+            value={alertLanguage}
+          />
+        </div>
+
+        <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
+          Meta has to approve the template first, and its body needs four
+          variables in this order: the employee&apos;s first name, the
+          customer&apos;s name, the customer&apos;s number, and the question.
+        </p>
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <Label htmlFor="alert-price">When they ask the price</Label>
+          <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+            &ldquo;Price&rdquo;, &ldquo;how much&rdquo;, &ldquo;quotation&rdquo;,
+            &ldquo;rate&rdquo; and their equivalents in Hindi, Telugu and Tamil.
+          </p>
+        </div>
+        <Switch
+          checked={alertPrice}
+          disabled={busy}
+          id="alert-price"
+          onCheckedChange={setAlertPrice}
+        />
+      </div>
+
+      <div className="flex items-start justify-between gap-4">
+        <div>
+          <Label htmlFor="alert-details">When they ask for details</Label>
+          <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
+            &ldquo;Details&rdquo;, &ldquo;specifications&rdquo;,
+            &ldquo;catalogue&rdquo;, &ldquo;brochure&rdquo;, sizes, finishes and
+            warranty.
+          </p>
+        </div>
+        <Switch
+          checked={alertDetails}
+          disabled={busy}
+          id="alert-details"
+          onCheckedChange={setAlertDetails}
+        />
       </div>
 
       <Button disabled={busy} size="sm" type="submit">

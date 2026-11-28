@@ -21,6 +21,10 @@ function service(roster: (string | null)[], stored: string | null): CrmSettingsS
         autoAssign: true,
         autoTask: true,
         taskDueHours: 24,
+        alertTemplateName: null,
+        alertTemplateLanguage: "en",
+        alertOnPrice: true,
+        alertOnDetails: true,
       }),
     },
     workspaceMember: {

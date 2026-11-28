@@ -78,6 +78,11 @@ export interface CrmSettings {
   autoTask: boolean;
   taskDueHours: number;
   designations: string[];
+  /** The approved template an alert sends; null means the alert is off. */
+  alertTemplateName: string | null;
+  alertTemplateLanguage: string;
+  alertOnPrice: boolean;
+  alertOnDetails: boolean;
 }
 
 /**
@@ -144,7 +149,17 @@ export function fetchCrmSettings(): Promise<CrmSettings> {
 
 export function saveCrmSettings(
   patch: Partial<
-    Pick<CrmSettings, "leadDesignation" | "autoAssign" | "autoTask" | "taskDueHours">
+    Pick<
+      CrmSettings,
+      | "leadDesignation"
+      | "autoAssign"
+      | "autoTask"
+      | "taskDueHours"
+      | "alertTemplateName"
+      | "alertTemplateLanguage"
+      | "alertOnPrice"
+      | "alertOnDetails"
+    >
   >,
 ): Promise<CrmSettings> {
   return request<CrmSettings>("/v1/crm/settings", {
