@@ -17,6 +17,7 @@ import { AgentRouter } from "./agent.router";
 import { OpenRouter } from "./ai.openrouter";
 import { DocumentsService } from "./documents/documents.service";
 import { detectLanguage, type LanguageCode } from "./language.detect";
+import { mayLift } from "./pause.lifecycle";
 import { handoffLine, matchesEscalation } from "./reply.prompt";
 import { RetrievalService } from "./retrieval.service";
 import { answerFrom } from "./search/answer";
@@ -183,6 +184,7 @@ export class ReplyService {
         accountId: true,
         agentId: true,
         aiPausedAt: true,
+        aiPauseReason: true,
         lastInboundAt: true,
         contact: { select: { waId: true } },
         account: {
@@ -226,8 +228,13 @@ export class ReplyService {
     // with an agent that has since been switched off can still be routed to
     // one that is answering.
     if (conversation.aiPausedAt) {
-      await this.skip(run.id, "paused");
-      return;
+      // A handoff is not a verdict on the thread, only on one message: its
+      // pause runs out, and the customer's next question is answered normally.
+      // A pause a person set is theirs to clear, so the lift refuses it.
+      if (!(await this.liftExpiredPause(conversation))) {
+        await this.skip(run.id, "paused");
+        return;
+      }
     }
 
     // A burst of three messages is one answer, for the last of them. A newer
@@ -739,6 +746,37 @@ export class ReplyService {
         status: "PENDING",
       },
     });
+  }
+
+  /**
+   * Clears a pause the agent set, once its two minutes are up, and reports
+   * whether the thread is answerable now.
+   *
+   * The write is conditional on the stamp that was read. A teammate who
+   * replied in between has a newer `aiPausedAt`, and their pause must not be
+   * cleared by a read that happened before it — answering then would talk
+   * over the person who took the thread. Losing that race means this message
+   * is skipped, which is the same answer as "a person has it".
+   */
+  private async liftExpiredPause(conversation: {
+    id: string;
+    aiPausedAt: Date | null;
+    aiPauseReason: string | null;
+  }): Promise<boolean> {
+    if (!mayLift(conversation.aiPauseReason, conversation.aiPausedAt)) {
+      return false;
+    }
+
+    const lifted = await this.prisma.conversation.updateMany({
+      where: {
+        id: conversation.id,
+        aiPausedAt: conversation.aiPausedAt,
+        aiPauseReason: conversation.aiPauseReason,
+      },
+      data: { aiPausedAt: null, aiPausedByUserId: null, aiPauseReason: null },
+    });
+
+    return lifted.count > 0;
   }
 
   private async skip(

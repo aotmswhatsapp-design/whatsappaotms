@@ -472,7 +472,17 @@ export function MessageThread({
                 title={pauseReason(conversation.aiPauseReason)}
               >
                 <Bot aria-hidden="true" className="size-3.5" />
-                {aiBusy ? "Resuming…" : "AI paused · resume"}
+                {aiBusy ? (
+                  "Resuming…"
+                ) : (
+                  <>
+                    AI paused ·{" "}
+                    <ResumeEta
+                      pausedAt={conversation.aiPausedAt}
+                      reason={conversation.aiPauseReason}
+                    />
+                  </>
+                )}
               </button>
             ) : null}
 
@@ -1197,6 +1207,51 @@ function AgentAssignment({
       <UserRound aria-hidden="true" className="size-3.5" />
       Assign to me
     </button>
+  );
+}
+
+/**
+ * How long the agent waits here before it answers again.
+ *
+ * Display only — the server decides, and this mirrors `AUTO_RESUME_MS` in
+ * `Backend/src/agents/pause.lifecycle.ts`. A `manual` pause is a person's own
+ * switch and has no clock, so it keeps the plain word. The tick lives in this
+ * component rather than the thread so a passing second re-renders a word
+ * instead of every bubble. Nothing is sent when the countdown ends: the pause
+ * is lifted when the customer writes again, and this is the wait they are in.
+ */
+const AUTO_RESUME_MS = 2 * 60_000;
+
+function ResumeEta({
+  pausedAt,
+  reason,
+}: {
+  pausedAt: string | null;
+  reason: string | null;
+}) {
+  const [now, setNow] = React.useState(() => Date.now());
+
+  const until = pausedAt === null ? Number.NaN : Date.parse(pausedAt) + AUTO_RESUME_MS;
+  const counts = reason !== null && reason !== "manual" && Number.isFinite(until);
+  const expired = !counts || until <= now;
+
+  React.useEffect(() => {
+    if (!counts || expired) return;
+
+    const timer = window.setInterval(() => setNow(Date.now()), 1_000);
+
+    return () => window.clearInterval(timer);
+  }, [counts, expired]);
+
+  if (!counts) return <>resume</>;
+  if (expired) return <>resumes on the next message</>;
+
+  const left = Math.ceil((until - now) / 1_000);
+
+  return (
+    <>
+      resumes in {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}
+    </>
   );
 }
 

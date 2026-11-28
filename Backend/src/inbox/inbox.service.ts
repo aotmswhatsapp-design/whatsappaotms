@@ -7,6 +7,7 @@ import {
 } from "@nestjs/common";
 import type { ConversationStatus, Prisma } from "@prisma/client";
 
+import { LIFTABLE_PAUSES } from "../agents/pause.lifecycle";
 import type { AuthClaims } from "../auth/auth.types";
 import { snapshotIn } from "../bots/bot.snapshot";
 import { PrismaService } from "../prisma/prisma.service";
@@ -306,22 +307,42 @@ export class InboxService {
       quote: await this.quoteOf(conversationId, dto.quotedMessageId),
     });
 
-    // A human reply is a takeover. Two conditions keep it honest: only the
-    // first human reply stamps the pause (`aiPausedAt: null`), and only when
-    // this number actually has an agent answering — otherwise every thread in
-    // a workspace without AI would show an "AI paused" badge.
+    // A human reply is a takeover. Two conditions keep it honest: this number
+    // actually has an agent answering — otherwise every thread in a workspace
+    // without AI would show an "AI paused" badge — and the pause is not the
+    // `manual` one, which is a person's own decision and not a reply's to undo.
+    const answeringNumbers = {
+      account: { agents: { some: { isActive: true } } },
+    };
+
+    // A thread the agent was answering: the person's reply is what stops it.
     await this.prisma.conversation.updateMany({
       where: {
         id: conversationId,
         workspaceId,
         aiPausedAt: null,
-        account: { agents: { some: { isActive: true } } },
+        ...answeringNumbers,
       },
       data: {
         aiPausedAt: new Date(),
         aiPausedByUserId: userId,
         aiPauseReason: "human",
       },
+    });
+
+    // A thread the agent had already stepped back from: the stamp moves so
+    // the two minutes are measured from the person's last message, and the
+    // reason stays because it still says why the agent stepped back. Without
+    // this, a handoff at ten o'clock would let the agent answer over a
+    // teammate who replied at half past.
+    await this.prisma.conversation.updateMany({
+      where: {
+        id: conversationId,
+        workspaceId,
+        aiPauseReason: { in: [...LIFTABLE_PAUSES] },
+        ...answeringNumbers,
+      },
+      data: { aiPausedAt: new Date(), aiPausedByUserId: userId },
     });
 
     return { message };
