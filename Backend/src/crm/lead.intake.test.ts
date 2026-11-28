@@ -315,6 +315,34 @@ test("a non-text message is skipped", async () => {
   assert.equal(writes.length, 0);
 });
 
+test("a tapped card button is the customer's words, not a non-text message", async () => {
+  // The one kind of asking this filter used to drop: a customer who chose a
+  // "Get Price" button asked the price, and left no lead behind at all.
+  const { intake, writes, picks, alerts } = build();
+
+  await intake.consider({ workspaceId: "ws-1" }, [
+    { ...inbound, kind: "INTERACTIVE", body: "Get Price" },
+  ]);
+
+  const stage = writes.find((row) => "data" in row && "interest" in (row.data as object));
+  assert.equal((stage?.data as { interest: string }).interest, "INTERESTED");
+  assert.equal(picks(), 1);
+  assert.equal(alerts(), 1);
+});
+
+test("the business's own template wording is never read as a question", async () => {
+  // A TEMPLATE row carries what the business wrote, echoed back by Meta.
+  // Reading it would alert the team about a question nobody asked.
+  const { intake, writes, alerts } = build();
+
+  await intake.consider({ workspaceId: "ws-1" }, [
+    { ...inbound, kind: "TEMPLATE", body: "Our price is ₹200 per sheet" },
+  ]);
+
+  assert.equal(writes.length, 0);
+  assert.equal(alerts(), 0);
+});
+
 test("tags keep what the contact already carried", () => {
   assert.deepEqual(tagsFor(["vip", "not-interested"], "INTERESTED"), ["vip", "interested"]);
   assert.deepEqual(tagsFor(["vip"], "UNKNOWN"), ["vip"]);

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import type { LeadInterest } from "@prisma/client";
+import type { LeadInterest, MessageKind } from "@prisma/client";
 
 import type { StoredInbound } from "../inbox/inbox.store";
 import { PrismaService } from "../prisma/prisma.service";
@@ -11,6 +11,19 @@ import { TasksService } from "./tasks.service";
 
 /** How long a manager's decision outranks the classifier. */
 export const MANUAL_FREEZE_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * The kinds a customer's own words arrive in. A tap is a sentence they chose:
+ * a card button labelled "Get Price" is the price question, and dropping it
+ * here was how a customer could ask about money and leave no trace at all —
+ * no stage, no rotation, no alert, no errand. The same three kinds the reply
+ * intake accepts, because a tap is answerable there and a lead here.
+ *
+ * A `TEMPLATE` row is deliberately absent: its body is the business's own
+ * wording echoed back, so counting it would alert the team about a question
+ * nobody asked.
+ */
+const ASKED = new Set<MessageKind>(["TEXT", "BUTTON", "INTERACTIVE"]);
 
 function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : "unknown failure";
@@ -53,7 +66,7 @@ export class LeadIntake {
     account: { workspaceId: string },
     stored: readonly StoredInbound[],
   ): Promise<void> {
-    const rows = stored.filter((row) => row.kind === "TEXT" && row.body?.trim());
+    const rows = stored.filter((row) => ASKED.has(row.kind) && row.body?.trim());
 
     if (rows.length === 0) return;
 
