@@ -146,4 +146,30 @@ export class WorkspacesController {
   remove(@CurrentUser() claims: AuthClaims, @Param("userId") userId: string) {
     return this.workspaces.remove(claims, userId);
   }
+
+  /**
+   * GET /api/v1/workspaces/:id/removal — may this account delete one of its own
+   * workspaces, and what would go with it?
+   *
+   * No role decorator on purpose. The workspace being asked about is usually
+   * not the one the request acts in: it is the empty shell that shadows the
+   * team the caller just joined, which is exactly the workspace `primaryFor`
+   * would resolve anyway — but the ownership rule belongs in the service, not
+   * in a role read against a workspace the caller is about to delete.
+   */
+  @Get(":id/removal")
+  removal(@CurrentUser() claims: AuthClaims, @Param("id") id: string) {
+    return this.workspaces.removalPreview(claims, id);
+  }
+
+  /**
+   * DELETE /api/v1/workspaces/:id — deletes one of the caller's own
+   * workspaces, with everything it holds. Irreversible, so the service
+   * re-checks every refusal the preview reported.
+   */
+  @Delete(":id")
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  removeWorkspace(@CurrentUser() claims: AuthClaims, @Param("id") id: string) {
+    return this.workspaces.removeOwn(claims, id);
+  }
 }

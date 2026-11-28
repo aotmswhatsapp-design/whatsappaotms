@@ -97,6 +97,33 @@ export interface PermissionsView {
   stored: boolean;
 }
 
+/** What a workspace would take with it if it were removed. */
+export interface WorkspaceContents {
+  /** Other people on the team. Anything above zero blocks the removal. */
+  members: number;
+  numbers: number;
+  contacts: number;
+  conversations: number;
+  messages: number;
+  templates: number;
+  campaigns: number;
+  agents: number;
+}
+
+/**
+ * One of the caller's own workspaces, as the join screen reads it: whether this
+ * account may remove it, what that would destroy, and — when it may not — the
+ * sentence the screen shows instead of the button.
+ */
+export interface WorkspaceRemovalView {
+  id: string;
+  name: string;
+  removable: boolean;
+  reasonCode: string | null;
+  reason: string | null;
+  contents: WorkspaceContents;
+}
+
 /** A link that is not used within a week is no longer worth honouring. */
 const INVITE_DAYS = 7;
 
@@ -697,6 +724,168 @@ export class WorkspacesService {
   }
 
   /**
+   * Whether the caller may delete one of their own workspaces, and what that
+   * would destroy.
+   *
+   * This exists for one situation. An account that opened the app before it
+   * accepted an invitation owns an auto-provisioned workspace, `primaryFor`
+   * pins the oldest membership, and the team it just joined is unreachable.
+   * Deleting that shell is the only repair available until a workspace picker
+   * exists.
+   *
+   * Two refusals protect other people: a workspace somebody else created is
+   * never removable from here however senior the caller is in it, and one that
+   * still has other members is refused because deleting it would cut off their
+   * access too. The last workspace on the account is refused as well — removing
+   * it would only make the next request provision another empty one.
+   */
+  async removalPreview(
+    claims: AuthClaims,
+    workspaceId: string,
+  ): Promise<WorkspaceRemovalView> {
+    return (await this.evaluateRemoval(claims, workspaceId)).preview;
+  }
+
+  /**
+   * Deletes one of the caller's own workspaces, cascading to everything that
+   * hangs off it — members, numbers, contacts, conversations, messages,
+   * templates, campaigns and agents.
+   *
+   * The refusals are re-read here rather than trusted from the preview: a
+   * member could have been added between the two calls, and the delete is the
+   * last moment it can be stopped.
+   */
+  async removeOwn(
+    claims: AuthClaims,
+    workspaceId: string,
+  ): Promise<{ removed: WorkspaceRemovalView }> {
+    const { preview, userId } = await this.evaluateRemoval(claims, workspaceId);
+
+    if (!preview.removable) {
+      throw new ConflictException({
+        code: preview.reasonCode ?? "WORKSPACE_LOCKED",
+        message: preview.reason ?? "That workspace cannot be removed.",
+      });
+    }
+
+    // The ownership check rides in the same statement as the delete, so a
+    // workspace that changed hands in between is not removed.
+    const deleted = await this.prisma.workspace.deleteMany({
+      where: { id: workspaceId, ownerId: userId },
+    });
+
+    if (deleted.count === 0) {
+      throw new NotFoundException({
+        code: "WORKSPACE_MISSING",
+        message: "That workspace no longer exists.",
+      });
+    }
+
+    const { contents } = preview;
+
+    this.logger.warn(
+      `Removed workspace ${workspaceId} ("${preview.name}") at its owner's ` +
+        `request: ${contents.conversations} conversations, ` +
+        `${contents.contacts} contacts, ${contents.messages} messages, ` +
+        `${contents.numbers} numbers.`,
+    );
+
+    return { removed: preview };
+  }
+
+  private async evaluateRemoval(
+    claims: AuthClaims,
+    workspaceId: string,
+  ): Promise<{ preview: WorkspaceRemovalView; userId: string }> {
+    const user = await this.users.syncFromClaims(claims);
+
+    if (!UUID.test(workspaceId)) {
+      throw new NotFoundException({
+        code: "WORKSPACE_MISSING",
+        message: "That workspace no longer exists.",
+      });
+    }
+
+    const workspace = await this.prisma.workspace.findUnique({
+      where: { id: workspaceId },
+      select: { id: true, name: true, ownerId: true },
+    });
+
+    if (!workspace) {
+      throw new NotFoundException({
+        code: "WORKSPACE_MISSING",
+        message: "That workspace no longer exists.",
+      });
+    }
+
+    const [memberships, contents] = await Promise.all([
+      this.prisma.workspaceMember.findMany({
+        where: { userId: user.id },
+        select: { workspaceId: true },
+      }),
+      this.contentsOf(workspaceId, user.id),
+    ]);
+
+    const refusal = removalRefusal({
+      mine: memberships.some((row) => row.workspaceId === workspaceId),
+      created: workspace.ownerId === user.id,
+      only: memberships.length < 2,
+      others: contents.members,
+    });
+
+    return {
+      userId: user.id,
+      preview: {
+        id: workspace.id,
+        name: workspace.name,
+        removable: refusal === null,
+        reasonCode: refusal?.code ?? null,
+        reason: refusal?.message ?? null,
+        contents,
+      },
+    };
+  }
+
+  /** What one workspace holds, so the second click is an informed one. */
+  private async contentsOf(
+    workspaceId: string,
+    userId: string,
+  ): Promise<WorkspaceContents> {
+    const [
+      members,
+      numbers,
+      contacts,
+      conversations,
+      messages,
+      templates,
+      campaigns,
+      agents,
+    ] = await Promise.all([
+      this.prisma.workspaceMember.count({
+        where: { workspaceId, userId: { not: userId } },
+      }),
+      this.prisma.whatsAppAccount.count({ where: { workspaceId } }),
+      this.prisma.contact.count({ where: { workspaceId } }),
+      this.prisma.conversation.count({ where: { workspaceId } }),
+      this.prisma.message.count({ where: { workspaceId } }),
+      this.prisma.messageTemplate.count({ where: { workspaceId } }),
+      this.prisma.campaign.count({ where: { workspaceId } }),
+      this.prisma.agent.count({ where: { workspaceId } }),
+    ]);
+
+    return {
+      members,
+      numbers,
+      contacts,
+      conversations,
+      messages,
+      templates,
+      campaigns,
+      agents,
+    };
+  }
+
+  /**
    * Hands a departing member's work back to the workspace: their OPEN
    * follow-ups to the owner, their threads unassigned so the next interested
    * message can bind them to somebody who is still here.
@@ -775,6 +964,56 @@ function memberView(row: MemberRow, ownerId: string): MemberView {
     designation: row.designation,
     personalWhatsApp: row.personalWhatsApp,
   };
+}
+
+/**
+ * The rules that stop a removal, in the order the screen explains them.
+ * Pure, so the words can be pinned down without a database.
+ *
+ * `mine` is checked before `created` because the two produce different advice:
+ * a stranger is told they are not on the team, while a member who did not
+ * create it is told to ask the person who did.
+ */
+function removalRefusal(input: {
+  mine: boolean;
+  created: boolean;
+  only: boolean;
+  others: number;
+}): { code: string; message: string } | null {
+  if (!input.mine) {
+    return {
+      code: "WORKSPACE_FOREIGN",
+      message: "This account is not on that workspace.",
+    };
+  }
+
+  if (!input.created) {
+    return {
+      code: "WORKSPACE_NOT_MINE",
+      message:
+        "This account did not create that workspace, so it cannot be removed from here. Ask the person who did.",
+    };
+  }
+
+  if (input.only) {
+    return {
+      code: "WORKSPACE_LAST",
+      message:
+        "This is the only workspace on the account. Removing it would just have another empty one created.",
+    };
+  }
+
+  if (input.others > 0) {
+    return {
+      code: "WORKSPACE_SHARED",
+      message:
+        input.others === 1
+          ? "One other person is on that team. Removing it would cut off their access too."
+          : `${input.others} other people are on that team. Removing it would cut off their access too.`,
+    };
+  }
+
+  return null;
 }
 
 const INVITATION_SELECT = {

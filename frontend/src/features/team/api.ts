@@ -168,6 +168,55 @@ export function acceptInvitation(
   );
 }
 
+/** What a workspace would take with it if it were removed. */
+export interface WorkspaceContents {
+  /** Other people on the team. Anything above zero blocks the removal. */
+  members: number;
+  numbers: number;
+  contacts: number;
+  conversations: number;
+  messages: number;
+  templates: number;
+  campaigns: number;
+  agents: number;
+}
+
+/**
+ * The workspace that shadows the team just joined: whether this account may
+ * remove it, and what that would destroy. When `removable` is false the reason
+ * is the sentence to show in place of the button.
+ */
+export interface WorkspaceRemoval {
+  id: string;
+  name: string;
+  removable: boolean;
+  reasonCode: string | null;
+  reason: string | null;
+  contents: WorkspaceContents;
+}
+
+/**
+ * Whether one of the caller's own workspaces may be deleted, and what is
+ * inside it. Read before the control is offered, so a button that cannot work
+ * is never drawn.
+ */
+export function fetchWorkspaceRemoval(id: string): Promise<WorkspaceRemoval> {
+  return request<WorkspaceRemoval>(
+    `/v1/workspaces/${encodeURIComponent(id)}/removal`,
+    { method: "GET" },
+  );
+}
+
+/** Deletes one of the caller's own workspaces, with everything inside it. */
+export function removeWorkspace(
+  id: string,
+): Promise<{ removed: WorkspaceRemoval }> {
+  return request<{ removed: WorkspaceRemoval }>(
+    `/v1/workspaces/${encodeURIComponent(id)}`,
+    { method: "DELETE" },
+  );
+}
+
 /** The link the owner passes on; there is no mailer in this deployment. */
 export function inviteUrl(token: string): string {
   const origin =
