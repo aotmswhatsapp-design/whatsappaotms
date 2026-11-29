@@ -187,8 +187,9 @@ export function RoutingSettings({
         <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
           When a customer asks about a price or about the product, a template
           goes out from this business number to the WhatsApp of whoever the
-          lead belongs to — then to the owner if that person has no number on
-          the Team screen. Leave the template empty to switch it off.
+          lead belongs to — its assignee, else the next employee in rotation,
+          and only the owner once no employee can be reached. Leave the
+          template empty to switch it off.
         </p>
 
         <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_7rem]">
