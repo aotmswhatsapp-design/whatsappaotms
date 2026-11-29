@@ -5,7 +5,12 @@ import type { SecretBox } from "../common/crypto/secret-box";
 import type { InboxGraph } from "../inbox/inbox.graph";
 import type { PrismaService } from "../prisma/prisma.service";
 import type { RoutingPlan } from "./crm.settings";
-import { LeadAlerts, questionKind } from "./lead.alerts";
+import {
+  ALERT_COOLDOWN_MS,
+  HANDOFF_COOLDOWN_MS,
+  LeadAlerts,
+  questionKind,
+} from "./lead.alerts";
 
 const plan = (overrides: Partial<RoutingPlan> = {}): RoutingPlan => ({
   designation: "Sales",
@@ -79,7 +84,12 @@ test("a greeting, an order status or an empty body asks nothing", () => {
 function build(
   options: {
     assigned?: string | null;
-    recent?: boolean;
+    /**
+     * Rows already in `lead_alerts`, as the database would return them. The
+     * stub honours the `kind` and `createdAt` filters so a test can tell the
+     * two cooldowns apart instead of asserting on a constant.
+     */
+    existing?: { kind: string; ageMs?: number }[];
     approved?: boolean;
     refuse?: boolean;
     /** What Meta approved it in; `en_US` is the common real value. */
@@ -89,10 +99,16 @@ function build(
      * resting first. Defaults to the one employee on the roster.
      */
     roster?: { userId: string; personalWhatsApp: string | null; fullName: string | null }[];
+    /** The last inbound message a handoff quotes. Null models none on file. */
+    question?: string | null;
+    /** The owner's own number; null models an owner who has none. */
+    ownerNumber?: string | null;
   } = {},
 ) {
   const sent: Record<string, unknown>[] = [];
   const inserted: Record<string, unknown>[] = [];
+  const alertQueries: { kind?: string; createdAt?: { gt: Date } }[] = [];
+  const messageQueries: Record<string, unknown>[] = [];
 
   const prisma = {
     conversation: {
@@ -102,8 +118,32 @@ function build(
         contact: { profileName: "Dosa", waId: "919900000000" },
       }),
     },
+    message: {
+      findFirst: async (args: { where: Record<string, unknown> }) => {
+        messageQueries.push(args.where);
+
+        const body =
+          options.question === undefined ? "where is my order" : options.question;
+
+        return body === null ? null : { body };
+      },
+    },
     leadAlert: {
-      findFirst: async () => (options.recent ? { id: "alert-0" } : null),
+      findFirst: async (args: {
+        where: { kind?: string; createdAt?: { gt: Date } };
+      }) => {
+        alertQueries.push(args.where);
+
+        const cutoff = args.where.createdAt?.gt.getTime() ?? Number.NEGATIVE_INFINITY;
+
+        const found = (options.existing ?? []).some((row) => {
+          if (args.where.kind && args.where.kind !== row.kind) return false;
+
+          return Date.now() - (row.ageMs ?? 0) > cutoff;
+        });
+
+        return found ? { id: "alert-0" } : null;
+      },
       create: async (args: { data: Record<string, unknown> }) => {
         inserted.push(args.data);
         return args.data;
@@ -127,7 +167,8 @@ function build(
 
         if (userId === "owner-1") {
           return {
-            personalWhatsApp: "919000000001",
+            personalWhatsApp:
+              options.ownerNumber === undefined ? "919000000001" : options.ownerNumber,
             user: { fullName: "Nani Owner" },
           };
         }
@@ -166,7 +207,7 @@ function build(
 
   const box = { open: (value: string) => `open:${value}` } as unknown as SecretBox;
 
-  return { alerts: new LeadAlerts(prisma, graph, box), sent, inserted };
+  return { alerts: new LeadAlerts(prisma, graph, box), sent, inserted, alertQueries, messageQueries };
 }
 
 test("a price question goes to the assignee's own number, from the business number", async () => {
@@ -210,7 +251,7 @@ test("with no template named nothing is sent — that is the off switch", async 
 });
 
 test("a thread is not alerted twice inside the cooldown", async () => {
-  const { alerts, sent } = build({ assigned: "user-2", recent: true });
+  const { alerts, sent } = build({ assigned: "user-2", existing: [{ kind: "price" }] });
 
   await alerts.consider("ws-1", "c-1", "and the price for EASY+?", plan());
 
@@ -298,4 +339,192 @@ test("a refusal from Meta is recorded and never thrown", async () => {
   assert.equal(inserted.length, 1);
   assert.equal(inserted[0].status, "FAILED");
   assert.match(String(inserted[0].error), /Template not found/);
+});
+
+/* ------------------------------------------------------------------ */
+/* The handoff                                                         */
+/* ------------------------------------------------------------------ */
+
+test("a handoff reaches the assignee although the words ask nothing", async () => {
+  const question = "my panel arrived cracked, what do I do";
+  const { alerts, sent, inserted } = build({ assigned: "user-2", question });
+
+  // `consider` reads the customer's words and stays silent here; a handoff is
+  // about the agent failing, so the classifier must not be in this path.
+  assert.equal(questionKind(question), null);
+
+  const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  assert.equal(told, true);
+  assert.equal(sent.length, 1);
+
+  const message = sent[0] as {
+    to: string;
+    name: string;
+    components: { type: string; parameters: { text: string }[] }[];
+  };
+
+  // The same approved template, to the person already holding the lead.
+  assert.equal(message.to, "919000000002");
+  assert.equal(message.name, "lead_alert");
+
+  const params = message.components[0].parameters.map((row) => row.text);
+  assert.deepEqual(params, ["Rekha", "Dosa", "919900000000", question]);
+
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].kind, "handoff");
+  assert.equal(inserted[0].status, "SENT");
+  assert.equal(inserted[0].recipientPhone, "919000000002");
+});
+
+test("the price and details switches do not silence a handoff", async () => {
+  // Those switches decide which questions are worth a message. A thread the
+  // agent walked away from is worth one whatever the customer typed.
+  const { alerts, sent } = build({
+    assigned: "user-2",
+    question: "how soon can you deliver",
+  });
+
+  const told = await alerts.escalate(
+    "ws-1",
+    "c-1",
+    plan({ alertOnPrice: false, alertOnDetails: false }),
+  );
+
+  assert.equal(told, true);
+  assert.equal(sent.length, 1);
+});
+
+test("a price alert from earlier does not silence a handoff", async () => {
+  const { alerts, sent, alertQueries } = build({
+    assigned: "user-2",
+    // Well inside the 24-hour question cooldown, which is exactly the window in
+    // which a shared cooldown would have kept the handoff from being sent.
+    existing: [{ kind: "price", ageMs: 2 * 60 * 60 * 1000 }],
+  });
+
+  const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  assert.equal(told, true);
+  assert.equal(sent.length, 1);
+  // The query itself asks only about handoffs.
+  assert.equal(alertQueries[0].kind, "handoff");
+});
+
+test("a second handoff inside the hour is not sent again", async () => {
+  const { alerts, sent, alertQueries } = build({
+    assigned: "user-2",
+    existing: [{ kind: "handoff", ageMs: 5 * 60 * 1000 }],
+  });
+
+  const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  assert.equal(told, false);
+  assert.equal(sent.length, 0);
+
+  const cutoff = alertQueries[0].createdAt?.gt.getTime() ?? 0;
+  // One hour back, not one day: the two cooldowns share a table but not a window.
+  assert.ok(Math.abs(Date.now() - HANDOFF_COOLDOWN_MS - cutoff) < 5_000);
+});
+
+test("a handoff older than the hour is worth repeating", async () => {
+  const { alerts, sent } = build({
+    assigned: "user-2",
+    existing: [{ kind: "handoff", ageMs: HANDOFF_COOLDOWN_MS + 60 * 1000 }],
+  });
+
+  const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  // A thread nobody picked up for an hour should be mentioned again.
+  assert.equal(told, true);
+  assert.equal(sent.length, 1);
+});
+
+test("a question alert counts any earlier alert on the thread", async () => {
+  const { alerts, sent, alertQueries } = build({
+    assigned: "user-2",
+    existing: [{ kind: "handoff", ageMs: 2 * 60 * 60 * 1000 }],
+  });
+
+  await alerts.consider("ws-1", "c-1", "what is the price?", plan());
+
+  // The one place the two kinds do interact: somebody was told about this
+  // conversation two hours ago, so a price question is not worth a second
+  // message inside the day. The query names no kind, which is how it says so.
+  assert.equal(sent.length, 0);
+  assert.equal(alertQueries[0].kind, undefined);
+
+  const cutoff = alertQueries[0].createdAt?.gt.getTime() ?? 0;
+  assert.ok(Math.abs(Date.now() - ALERT_COOLDOWN_MS - cutoff) < 5_000);
+});
+
+test("an alert from yesterday does not silence today's question", async () => {
+  const { alerts, sent } = build({
+    assigned: "user-2",
+    existing: [{ kind: "price", ageMs: ALERT_COOLDOWN_MS + 60 * 1000 }],
+  });
+
+  await alerts.consider("ws-1", "c-1", "what is the price?", plan());
+
+  assert.equal(sent.length, 1);
+});
+
+test("a refused handoff is recorded FAILED and reports that nobody was told", async () => {
+  const { alerts, sent, inserted } = build({ assigned: "user-2", refuse: true });
+
+  const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  // `false` is what makes the customer's line drop the claim that the team was
+  // asked; the row is what lets the owner see the refusal afterwards.
+  assert.equal(told, false);
+  assert.equal(sent.length, 0);
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].kind, "handoff");
+  assert.equal(inserted[0].status, "FAILED");
+  assert.match(String(inserted[0].error), /Template not found/);
+});
+
+test("with no template named a handoff is not attempted at all", async () => {
+  const { alerts, sent, inserted, messageQueries } = build({ assigned: "user-2" });
+
+  const told = await alerts.escalate("ws-1", "c-1", plan({ alertTemplateName: null }));
+
+  assert.equal(told, false);
+  assert.equal(sent.length, 0);
+  assert.equal(inserted.length, 0);
+  // The off switch answers before anything is read or sent.
+  assert.equal(messageQueries.length, 0);
+});
+
+test("nobody reachable means the handoff reports false rather than throwing", async () => {
+  const { alerts, sent, inserted } = build({ roster: [], ownerNumber: null });
+
+  const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  assert.equal(told, false);
+  assert.equal(sent.length, 0);
+  assert.equal(inserted.length, 0);
+});
+
+test("the quoted question is read inside the tenant, and only from the customer", async () => {
+  const { alerts, messageQueries } = build({ assigned: "user-2" });
+
+  await alerts.escalate("ws-1", "c-1", plan());
+
+  assert.equal(messageQueries.length, 1);
+  assert.equal(messageQueries[0].workspaceId, "ws-1");
+  assert.equal(messageQueries[0].conversationId, "c-1");
+  assert.equal(messageQueries[0].direction, "INBOUND");
+  // Our own template echoed back is not the customer asking anything.
+  assert.deepEqual(messageQueries[0].kind, { in: ["TEXT", "BUTTON", "INTERACTIVE"] });
+});
+
+test("a thread with no inbound body is not escalated", async () => {
+  const { alerts, sent, inserted } = build({ assigned: "user-2", question: null });
+
+  const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  assert.equal(told, false);
+  assert.equal(sent.length, 0);
+  assert.equal(inserted.length, 0);
 });

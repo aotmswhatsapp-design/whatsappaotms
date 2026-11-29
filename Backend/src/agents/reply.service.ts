@@ -2,6 +2,7 @@ import {
   ConflictException,
   HttpException,
   Injectable,
+  Logger,
   Optional,
 } from "@nestjs/common";
 import type { Agent } from "@prisma/client";
@@ -10,6 +11,8 @@ import { cardTurn, type CardTurn } from "../bots/bot.reply";
 import type { BotFlow } from "../bots/bot.card";
 import { ruleReply } from "../bots/bot.rules";
 import { BotStore } from "../bots/bot.store";
+import { CrmSettingsService } from "../crm/crm.settings";
+import { LeadAlerts } from "../crm/lead.alerts";
 import { InboxSender, type SendTarget } from "../inbox/inbox.sender";
 import { windowOpen, type MessageView } from "../inbox/inbox.view";
 import { PrismaService } from "../prisma/prisma.service";
@@ -70,6 +73,8 @@ export interface RunUsage {
  */
 @Injectable()
 export class ReplyService {
+  private readonly logger = new Logger(ReplyService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sender: InboxSender,
@@ -77,6 +82,8 @@ export class ReplyService {
     private readonly router: AgentRouter,
     private readonly store: BotStore,
     private readonly documents: DocumentsService,
+    private readonly settings: CrmSettingsService,
+    private readonly alerts: LeadAlerts,
     /** Absent on a deployment with no key: the extractive answer is the reply. */
     @Optional() private readonly ai?: OpenRouter,
   ) {}
@@ -698,10 +705,16 @@ export class ReplyService {
 
     await this.pause(conversationId, reason);
 
+    // Before the customer's line, because that line reports the outcome: the
+    // handoff sentence claims a person was asked, and may only claim that when
+    // Meta accepted the alert. The thread is already paused and queued, so a
+    // refused or slow alert costs the wording, never the lead.
+    const notified = await this.tellTheTeam(target.workspaceId, conversationId);
+
     try {
       const sent = await this.sender.text({
         ...target,
-        body: handoffLine(language),
+        body: handoffLine(language, notified),
         quote: null,
         agentId,
       });
@@ -728,6 +741,35 @@ export class ReplyService {
           ...usage,
         },
       });
+    }
+  }
+
+  /**
+   * Tells the person who can answer, on their own WhatsApp.
+   *
+   * Reports whether they were told, because the customer's line says so. Never
+   * throws: the run is already recorded and the thread already paused, so a
+   * failed notification must not turn a handoff into a crash.
+   *
+   * The routing plan is read here rather than carried in, so a template the
+   * owner names on the routing screen is used by the very next handoff.
+   */
+  private async tellTheTeam(
+    workspaceId: string,
+    conversationId: string,
+  ): Promise<boolean> {
+    try {
+      return await this.alerts.escalate(
+        workspaceId,
+        conversationId,
+        await this.settings.plan(workspaceId),
+      );
+    } catch (error) {
+      this.logger.warn(
+        `Could not read the routing plan for workspace ${workspaceId}: ${sentenceOf(error)}`,
+      );
+
+      return false;
     }
   }
 

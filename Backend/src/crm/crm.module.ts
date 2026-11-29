@@ -37,6 +37,6 @@ import { TasksService } from "./tasks.service";
     RoundRobin,
     SecretBox,
   ],
-  exports: [CrmSettingsService, TasksService, LeadIntake],
+  exports: [CrmSettingsService, TasksService, LeadIntake, LeadAlerts],
 })
 export class CrmModule {}

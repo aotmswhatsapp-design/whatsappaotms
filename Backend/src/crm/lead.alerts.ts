@@ -13,6 +13,14 @@ import type { RoutingPlan } from "./crm.settings";
 export const ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 
 /**
+ * A handoff is "somebody must answer this now", so it may repeat sooner than a
+ * question alert — but not on every message. An hour is short enough that a
+ * thread nobody has picked up is mentioned again, and long enough that a
+ * customer typing three times is not three Graph calls.
+ */
+export const HANDOFF_COOLDOWN_MS = 60 * 60 * 1000;
+
+/**
  * How many variables the alert template's body must carry, in this order:
  * employee's first name, the customer's name, the customer's number, the
  * question as written. Meta refuses a send whose count does not match the
@@ -72,6 +80,12 @@ const DETAILS_PATTERNS = [
 export type QuestionKind = "price" | "details";
 
 /**
+ * What a `lead_alerts` row was about. `handoff` is the agent admitting it
+ * cannot answer a message: the same person, a different reason to speak.
+ */
+export type AlertKind = QuestionKind | "handoff";
+
+/**
  * Which question a message asks about, or null.
  *
  * Price wins over details when a message asks both ("price and details"), which
@@ -126,10 +140,14 @@ function reasonOf(error: unknown): string {
 
 /**
  * Tells a person, on their own WhatsApp, that a customer is asking about money
- * or about the product.
+ * or about the product — or that the agent could not answer and a human is now
+ * needed.
  *
- * Bound by three rules, all of them deliberate:
+ * Bound by four rules, all of them deliberate:
  *
+ * - **Two triggers, one channel.** `consider()` follows the customer's words;
+ *   `escalate()` follows the agent's failure to answer. Both end here, because
+ *   a second sender would drift from this one.
  * - **The business number sends it.** Only a number registered to the
  *   workspace's WABA can send through the Cloud API, so a template goes out
  *   from that number to the employee's personal one. Nothing is sent from the
@@ -173,7 +191,12 @@ export class LeadAlerts {
     if (!plan.alertTemplateName) return;
 
     try {
-      await this.send(workspaceId, conversationId, text, kind, plan);
+      await this.send(workspaceId, conversationId, text, kind, plan, {
+        cooldownMs: ALERT_COOLDOWN_MS,
+        // Any alert on the thread counts: a person already told about this
+        // conversation does not need telling again about the same one.
+        sameKindOnly: false,
+      });
     } catch (error) {
       this.logger.error(
         `Could not alert the team about conversation ${conversationId}: ${reasonOf(error)}`,
@@ -181,13 +204,85 @@ export class LeadAlerts {
     }
   }
 
+  /**
+   * A person is needed because the agent could not answer, not because of the
+   * words the customer used.
+   *
+   * Reports whether the team was actually told, because the customer is about
+   * to be told something: claiming "I've asked a member of the team" when Meta
+   * refused the send is a promise nothing keeps.
+   *
+   * The customer's question is read here rather than passed in. Every handoff
+   * site — an escalation keyword, an answer that failed, a refused card — has
+   * the message already stored, and one reader cannot drift from another.
+   *
+   * The `alertOnPrice` / `alertOnDetails` switches are deliberately not read.
+   * They decide which questions are worth a message; a thread the agent
+   * abandoned is worth one whatever the words happened to be.
+   */
+  async escalate(
+    workspaceId: string,
+    conversationId: string,
+    plan: RoutingPlan,
+  ): Promise<boolean> {
+    try {
+      // The same off switch: no template named means the owner has not set
+      // this up, and there is no wording to send.
+      if (!plan.alertTemplateName) return false;
+
+      const question = await this.questionOf(workspaceId, conversationId);
+
+      if (!question) return false;
+
+      return await this.send(workspaceId, conversationId, question, "handoff", plan, {
+        cooldownMs: HANDOFF_COOLDOWN_MS,
+        // Only another handoff blocks a handoff. A price alert an hour ago was
+        // about a different thing, and this thread still has nobody on it.
+        sameKindOnly: true,
+      });
+    } catch (error) {
+      // Same contract as `consider`: the customer's message and the run are
+      // already recorded, so a CRM failure must never reach the webhook.
+      this.logger.error(
+        `Could not escalate conversation ${conversationId} to the team: ${reasonOf(error)}`,
+      );
+
+      return false;
+    }
+  }
+
+  /** The message that made a person necessary, inside the tenant. */
+  private async questionOf(
+    workspaceId: string,
+    conversationId: string,
+  ): Promise<string | null> {
+    const row = await this.prisma.message.findFirst({
+      where: {
+        conversationId,
+        workspaceId,
+        direction: "INBOUND",
+        // The kinds a customer writes; a TEMPLATE row is our own wording
+        // echoed back and would alert the team about a question nobody asked.
+        kind: { in: ["TEXT", "BUTTON", "INTERACTIVE"] },
+        body: { not: null },
+      },
+      orderBy: { createdAt: "desc" },
+      select: { body: true },
+    });
+
+    const body = row?.body?.trim() ?? "";
+
+    return body || null;
+  }
+
   private async send(
     workspaceId: string,
     conversationId: string,
     text: string,
-    kind: QuestionKind,
+    kind: AlertKind,
     plan: RoutingPlan,
-  ): Promise<void> {
+    gate: { cooldownMs: number; sameKindOnly: boolean },
+  ): Promise<boolean> {
     const conversation = await this.prisma.conversation.findUnique({
       // The thread id came from a row the store already scoped, but a lookup
       // that names the tenant too cannot be talked into another workspace.
@@ -199,17 +294,18 @@ export class LeadAlerts {
       },
     });
 
-    if (!conversation || conversation.contact === null) return;
+    if (!conversation || conversation.contact === null) return false;
 
     const recent = await this.prisma.leadAlert.findFirst({
       where: {
         conversationId,
-        createdAt: { gt: new Date(Date.now() - ALERT_COOLDOWN_MS) },
+        createdAt: { gt: new Date(Date.now() - gate.cooldownMs) },
+        ...(gate.sameKindOnly ? { kind } : {}),
       },
       select: { id: true },
     });
 
-    if (recent) return;
+    if (recent) return false;
 
     const recipient = await this.recipientOf(
       workspaceId,
@@ -220,7 +316,7 @@ export class LeadAlerts {
     // Nobody to tell is not a failure: the follow-up task strip already carries
     // the lead, and a workspace with no dialable number on the roster gets no
     // alert rather than a failed send in the log.
-    if (!recipient) return;
+    if (!recipient) return false;
 
     const name = plan.alertTemplateName as string;
 
@@ -244,7 +340,7 @@ export class LeadAlerts {
       this.logger.warn(
         `No approved template "${name}" in workspace ${workspaceId}; the alert was not sent.`,
       );
-      return;
+      return false;
     }
 
     const account = await this.prisma.whatsAppAccount.findFirst({
@@ -258,7 +354,7 @@ export class LeadAlerts {
 
     // A disconnected number has had its credentials erased; there is nothing to
     // send with. The inbox already tells the owner to reconnect it.
-    if (!account?.accessTokenCipher) return;
+    if (!account?.accessTokenCipher) return false;
 
     const contact = conversation.contact;
     const customer = contact.profileName?.trim() || contact.waId;
@@ -306,12 +402,14 @@ export class LeadAlerts {
       this.logger.error(
         `Meta refused the lead alert for conversation ${conversationId}: ${reasonOf(error)}`,
       );
-      return;
+      return false;
     }
 
     await this.prisma.leadAlert
       .create({ data: { ...row, status: "SENT" } })
       .catch(() => undefined);
+
+    return true;
   }
 
   /**

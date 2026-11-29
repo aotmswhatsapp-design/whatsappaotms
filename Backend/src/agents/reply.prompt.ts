@@ -30,9 +30,32 @@ const HANDOFF_LINES: Record<LanguageCode, string> = {
   hi: "मेरे पास मौजूद जानकारी से इस सवाल का जवाब नहीं दे पा रहा हूँ। मैंने हमारी टीम को बता दिया है, वे थोड़ी देर में यहीं जवाब देंगे।",
 };
 
-/** The handoff line for a language, English when none was detected. */
-export function handoffLine(language?: LanguageCode): string {
-  return language ? HANDOFF_LINES[language] : HANDOFF_MESSAGE;
+/**
+ * The same admission when nobody was actually told.
+ *
+ * The line above says a member of the team has been asked. That is true only
+ * when the alert reached Meta, and a customer who waits for a reply nobody was
+ * asked for learns the difference the hard way. Same shape, no claim of a
+ * notification — the thread is queued, and whoever works the queue answers.
+ */
+const QUEUED_LINES: Record<LanguageCode, string> = {
+  te: "ఈ ప్రశ్నకు నా దగ్గర ఉన్న సమాచారంతో సమాధానం చెప్పలేకపోతున్నాను. మా టీమ్ సభ్యుడు అందుబాటులో ఉన్నప్పుడు ఇక్కడే రిప్లై ఇస్తారు.",
+  "te-en":
+    "Naa daggara unna information tho ee question ki answer cheppalekapothunnanu. Maa team member andubaatulo unnappudu ikkade reply istharu.",
+  en: "I'm not able to answer that one from what I have. A member of our team will reply here when they are available.",
+  hi: "मेरे पास मौजूद जानकारी से इस सवाल का जवाब नहीं दे पा रहा हूँ। हमारी टीम का कोई सदस्य उपलब्ध होने पर यहीं जवाब देगा।",
+};
+
+/**
+ * The handoff line for a language, English when none was detected.
+ *
+ * `notified` is whether the team's own phone actually received the alert. It
+ * defaults to true because that is the case the sentence is written for.
+ */
+export function handoffLine(language?: LanguageCode, notified = true): string {
+  const lines = notified ? HANDOFF_LINES : QUEUED_LINES;
+
+  return language ? lines[language] : lines.en;
 }
 
 /**

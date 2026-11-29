@@ -3,6 +3,7 @@ import { ConfigService } from "@nestjs/config";
 
 import { AuthModule } from "../auth/auth.module";
 import { BotsModule } from "../bots/bots.module";
+import { CrmModule } from "../crm/crm.module";
 import { InboxModule } from "../inbox/inbox.module";
 import { MEDIA_BUCKET, MediaStorage } from "../inbox/media.storage";
 import { WorkspacesModule } from "../workspaces/workspaces.module";
@@ -23,12 +24,13 @@ import { LocalKnowledgeSearch } from "./search/local.search";
 /**
  * AuthModule supplies the guard, WorkspacesModule the tenant, and InboxModule
  * the sender `ReplyService` answers through. BotsModule lends the flow store, so
- * a keyword rule can answer a card without a second copy of that SQL. Everything
- * else is this module's own. The agents run in this process on a timer, so there
- * is no client to share and no queue to reach.
+ * a keyword rule can answer a card without a second copy of that SQL. CrmModule
+ * lends `LeadAlerts`, so the handoff the customer is promised actually reaches
+ * a person's phone. Everything else is this module's own. The agents run in
+ * this process on a timer, so there is no client to share and no queue to reach.
  */
 @Module({
-  imports: [AuthModule, WorkspacesModule, InboxModule, BotsModule],
+  imports: [AuthModule, WorkspacesModule, InboxModule, BotsModule, CrmModule],
   controllers: [AgentsController, KnowledgeController, AiController],
   providers: [
     AgentsService,
