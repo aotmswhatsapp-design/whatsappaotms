@@ -4,6 +4,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -46,4 +47,12 @@ export class CreateAgentDto {
   @IsString({ each: true })
   @MaxLength(40, { each: true })
   escalateKeywords?: string[];
+
+  /**
+   * The account this agent answers on. Omitted, the workspace's WhatsApp number
+   * answers, which is what every client written before Instagram does.
+   */
+  @IsOptional()
+  @IsUUID(undefined, { message: "Pick an account that is connected to this workspace." })
+  channelAccountId?: string;
 }

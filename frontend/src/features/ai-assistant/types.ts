@@ -17,6 +17,8 @@ export type RunStatus = "QUEUED" | "CLAIMED" | "SENT" | "SKIPPED" | "FAILED";
 
 export interface Agent {
   id: string;
+  /** The account it answers on: WhatsApp, Instagram, or whichever comes next. */
+  channelAccountId: string;
   name: string;
   description: string | null;
   systemPrompt: string;
@@ -32,6 +34,18 @@ export interface Agent {
 export interface Channel {
   display: string | null;
   phoneNumberId: string;
+}
+
+/**
+ * One account an agent may be pointed at. The same list the connection screens
+ * own, read in the words the picker shows: a number, or `@handle`.
+ */
+export interface ChannelAccountOption {
+  id: string;
+  channel: "WHATSAPP" | "INSTAGRAM";
+  display: string;
+  /** `CONNECTED`, `TOKEN_EXPIRED`, `DISCONNECTED`, … */
+  status: string;
 }
 
 /**
@@ -116,6 +130,8 @@ export interface CreateAgentInput {
   systemPrompt?: string;
   maxReplyChars?: number;
   escalateKeywords?: string[];
+  /** Omitted, the workspace's WhatsApp number answers. */
+  channelAccountId?: string;
 }
 
 export interface UpdateAgentInput {

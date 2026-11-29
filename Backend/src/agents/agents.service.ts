@@ -5,7 +5,7 @@ import {
   NotFoundException,
   Optional,
 } from "@nestjs/common";
-import type { AgentRunKind, AgentRunStatus } from "@prisma/client";
+import type { AgentRunKind, AgentRunStatus, Channel } from "@prisma/client";
 
 import type { AuthClaims } from "../auth/auth.types";
 import { PrismaService } from "../prisma/prisma.service";
@@ -31,10 +31,28 @@ export interface AgentList {
   agents: AgentView[];
   /** The number every agent on this screen answers on. Null before one is connected. */
   channel: { display: string | null; phoneNumberId: string } | null;
+  /**
+   * Every account an agent may be pointed at, newest last. A workspace with only
+   * an Instagram account has no `channel`, and this list is how the screen
+   * knows it can still create an agent.
+   */
+  accounts: ChannelOption[];
+}
+
+/** One row of the account picker: what it is, and what it is called. */
+export interface ChannelOption {
+  id: string;
+  channel: Channel;
+  /** The number, or `@handle` — whatever the operator would recognise. */
+  display: string;
+  /** `CONNECTED`, `TOKEN_EXPIRED`, `DISCONNECTED`, …; the child row's own word. */
+  status: string;
 }
 
 export interface AgentView {
   id: string;
+  /** The account it answers on: WhatsApp, Instagram, or whichever comes next. */
+  channelAccountId: string;
   name: string;
   description: string | null;
   systemPrompt: string;
@@ -111,7 +129,7 @@ export class AgentsService {
     // The number travels with the list because the screen's header names it,
     // and a second request for it would be a second tenant lookup that could
     // disagree with this one.
-    const [rows, account] = await Promise.all([
+    const [rows, account, accounts] = await Promise.all([
       this.prisma.agent.findMany({
         where: { workspaceId },
         orderBy: { createdAt: "asc" },
@@ -120,6 +138,17 @@ export class AgentsService {
       defaultAccount(this.prisma, workspaceId, {
         displayPhoneNumber: true,
         phoneNumberId: true,
+      }),
+      this.prisma.channelAccount.findMany({
+        where: { workspaceId },
+        orderBy: { createdAt: "asc" },
+        select: {
+          id: true,
+          channel: true,
+          label: true,
+          whatsapp: { select: { displayPhoneNumber: true, status: true } },
+          instagram: { select: { username: true, status: true } },
+        },
       }),
     ]);
 
@@ -136,25 +165,26 @@ export class AgentsService {
       channel: account
         ? { display: account.displayPhoneNumber, phoneNumberId: account.phoneNumberId }
         : null,
+      accounts: accounts.map(channelOptionOf),
     };
   }
 
   async create(claims: AuthClaims, dto: CreateAgentDto): Promise<{ agent: AgentView }> {
     const { workspaceId, userId } = await this.workspaces.primaryFor(claims);
 
-    const account = await defaultAccount(this.prisma, workspaceId, { id: true });
+    const account = await this.bindableAccount(workspaceId, dto.channelAccountId);
 
     if (!account) {
       throw new ConflictException({
         code: "NO_CHANNEL",
-        message: "Connect a WhatsApp number before creating an agent.",
+        message: "Connect an Instagram or WhatsApp account before creating an agent.",
       });
     }
 
     const row = await this.prisma.agent.create({
       data: {
         workspaceId,
-        whatsappAccountId: account.id,
+        channelAccountId: account.id,
         name: dto.name,
         description: dto.description ?? null,
         systemPrompt: dto.systemPrompt ?? DEFAULT_PROMPT,
@@ -487,14 +517,14 @@ export class AgentsService {
    * chosen between at random.
    */
   private async requireDescription(
-    agent: { id: string; whatsappAccountId: string },
+    agent: { id: string; channelAccountId: string },
     description: string | null,
   ): Promise<void> {
     if (description?.trim()) return;
 
     const onDuty = await this.prisma.agent.count({
       where: {
-        whatsappAccountId: agent.whatsappAccountId,
+        channelAccountId: agent.channelAccountId,
         isActive: true,
         id: { not: agent.id },
       },
@@ -550,6 +580,52 @@ export class AgentsService {
     }
   }
 
+  /**
+   * The account a new agent answers on.
+   *
+   * A named account is checked against this workspace, so a foreign id is a 404
+   * with a sentence rather than a foreign-key violation surfacing as a 500. No
+   * name at all keeps the old behaviour — the WhatsApp number that answered
+   * before this screen offered a choice — so a client that never sends the
+   * field creates exactly what it always did.
+   */
+  private async bindableAccount(
+    workspaceId: string,
+    id?: string,
+  ): Promise<{ id: string } | null> {
+    if (!id) return defaultAccount(this.prisma, workspaceId, { id: true });
+
+    const found = await this.prisma.channelAccount.findFirst({
+      where: { id, workspaceId },
+      select: {
+        id: true,
+        whatsapp: { select: { status: true } },
+        instagram: { select: { status: true } },
+      },
+    });
+
+    if (!found) {
+      throw new NotFoundException({
+        code: "CHANNEL_NOT_FOUND",
+        message: "That account is not connected to this workspace.",
+      });
+    }
+
+    // A disconnected row still exists so its history survives; it cannot
+    // answer, which is the same reason `defaultAccount` skips it.
+    const status = found.whatsapp?.status ?? found.instagram?.status;
+
+    if (status === "DISCONNECTED") {
+      throw new ConflictException({
+        code: "NO_CHANNEL",
+        message:
+          "That account is disconnected. Reconnect it before pointing an agent at it.",
+      });
+    }
+
+    return found;
+  }
+
   /** `MediaStorage` is injected by the module; this keeps the call site short. */
   private storageRemove(paths: string[]): Promise<void> {
     return this.media.remove(paths);
@@ -559,6 +635,7 @@ export class AgentsService {
 function agentView(
   row: {
     id: string;
+    channelAccountId: string;
     name: string;
     description: string | null;
     systemPrompt: string;
@@ -572,6 +649,7 @@ function agentView(
 ): AgentView {
   return {
     id: row.id,
+    channelAccountId: row.channelAccountId,
     name: row.name,
     description: row.description,
     systemPrompt: row.systemPrompt,
@@ -581,6 +659,33 @@ function agentView(
     sourceCount: row._count.sources,
     readySourceCount,
     createdAt: row.createdAt.toISOString(),
+  };
+}
+
+/**
+ * One account, in the words the picker shows.
+ *
+ * `label` is what the operator typed when they connected it, so it wins; the
+ * number or handle is the fallback, because that is what they see in Meta's
+ * own console and can recognise.
+ */
+function channelOptionOf(row: {
+  id: string;
+  channel: Channel;
+  label: string | null;
+  whatsapp: { displayPhoneNumber: string | null; status: string } | null;
+  instagram: { username: string | null; status: string } | null;
+}): ChannelOption {
+  const display =
+    row.label ??
+    row.whatsapp?.displayPhoneNumber ??
+    (row.instagram?.username ? `@${row.instagram.username}` : row.channel);
+
+  return {
+    id: row.id,
+    channel: row.channel,
+    display,
+    status: row.whatsapp?.status ?? row.instagram?.status ?? "UNKNOWN",
   };
 }
 

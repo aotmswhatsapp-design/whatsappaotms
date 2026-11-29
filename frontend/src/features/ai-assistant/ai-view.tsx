@@ -20,7 +20,7 @@ import {
   fetchAgent,
   fetchAgents,
 } from "./api";
-import type { Agent, Channel } from "./types";
+import type { Agent, ChannelAccountOption } from "./types";
 import { ActivityTable } from "./components/activity-table";
 import { AgentForm } from "./components/agent-form";
 import { Playground } from "./components/playground";
@@ -36,6 +36,12 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "PLAYGROUND", label: "Playground" },
   { value: "ACTIVITY", label: "Activity" },
 ];
+
+/** The words a channel is named by, everywhere on this screen. */
+const CHANNEL_LABEL: Record<ChannelAccountOption["channel"], string> = {
+  WHATSAPP: "WhatsApp",
+  INSTAGRAM: "Instagram",
+};
 
 /**
  * The agent screen: one number, one prompt, one knowledge base, and the
@@ -74,7 +80,7 @@ export function AiView() {
           ? "Read-only. You are a manager in this workspace; only its owner can change how an agent answers."
           : "Read-only. You are an employee in this workspace; only its owner can change how an agent answers.";
 
-  const [channel, setChannel] = React.useState<Channel | null>(null);
+  const [accounts, setAccounts] = React.useState<ChannelAccountOption[]>([]);
   const [agents, setAgents] = React.useState<Agent[] | null>(null);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const [agent, setAgent] = React.useState<Agent | null>(null);
@@ -84,6 +90,7 @@ export function AiView() {
   const [attempt, setAttempt] = React.useState(0);
   const [creating, setCreating] = React.useState(false);
   const [name, setName] = React.useState("");
+  const [boundTo, setBoundTo] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
 
   React.useEffect(() => {
@@ -94,7 +101,7 @@ export function AiView() {
         if (!active) return;
 
         setAgents(next.agents);
-        setChannel(next.channel);
+        setAccounts(next.accounts);
         setError(null);
 
         // Chosen here rather than in a second effect: `current` is the state
@@ -162,14 +169,25 @@ export function AiView() {
     setAttempt((count) => count + 1);
   }, []);
 
+  // An agent answers on exactly one account, so the creator names it. A
+  // disconnected row is still listed — the badge has to say "disconnected"
+  // rather than the agent silently vanishing from the picker — but it cannot
+  // be chosen, which is the same rule the server enforces.
+  const openAccounts = accounts.filter((row) => row.status !== "DISCONNECTED");
+  const preferred = openAccounts[0] ?? null;
+  const target =
+    boundTo && openAccounts.some((row) => row.id === boundTo)
+      ? boundTo
+      : (preferred?.id ?? null);
+
   async function create() {
     const trimmed = name.trim();
-    if (!trimmed || busy || !canManage) return;
+    if (!trimmed || busy || !canManage || !target) return;
 
     setBusy(true);
 
     try {
-      const next = await createAgent({ name: trimmed });
+      const next = await createAgent({ name: trimmed, channelAccountId: target });
 
       setAgents((current) => (current ? [...current, next.agent] : [next.agent]));
       setSelectedId(next.agent.id);
@@ -273,6 +291,11 @@ export function AiView() {
   }
 
   const shown = agent && agent.id === selectedId ? agent : null;
+  // The account this agent is bound to. Not the workspace's default: an agent
+  // pointed at Instagram answers there and nowhere else.
+  const boundAccount = shown
+    ? (accounts.find((row) => row.id === shown.channelAccountId) ?? null)
+    : null;
   const untrained = (shown?.readySourceCount ?? 0) === 0;
   const blocked = shown !== null && untrained && !shown.isActive;
   // More than one on duty means every new conversation is routed by
@@ -287,6 +310,21 @@ export function AiView() {
         void create();
       }}
     >
+      {openAccounts.length > 1 ? (
+        <select
+          aria-label="Account this agent answers on"
+          className="h-9 max-w-[15rem] rounded-lg border border-input bg-background px-2 text-[13px] text-foreground shadow-xs outline-none transition-shadow focus-visible:border-ring focus-visible:ring-ring/30 focus-visible:ring-[3px]"
+          disabled={busy}
+          onChange={(event) => setBoundTo(event.target.value)}
+          value={target ?? ""}
+        >
+          {openAccounts.map((row) => (
+            <option key={row.id} value={row.id}>
+              {CHANNEL_LABEL[row.channel]} — {row.display}
+            </option>
+          ))}
+        </select>
+      ) : null}
       <input
         aria-label="Agent name"
         className="h-9 w-48 rounded-lg border border-input bg-background px-3 text-[13px] text-foreground shadow-xs outline-none transition-shadow placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-ring/30 focus-visible:ring-[3px]"
@@ -297,7 +335,7 @@ export function AiView() {
         spellCheck={false}
         value={name}
       />
-      <Button disabled={busy || !name.trim()} size="sm" type="submit" variant="brand">
+      <Button disabled={busy || !name.trim() || !target} size="sm" type="submit" variant="brand">
         {busy ? <Loader2 className="animate-spin" /> : <Plus />}
         Create
       </Button>
@@ -388,6 +426,9 @@ export function AiView() {
           </p>
           {creator}
           <p className="mt-2 text-[11.5px] text-muted-foreground">
+            {openAccounts.length === 1 && preferred
+              ? `It answers on ${CHANNEL_LABEL[preferred.channel]} ${preferred.display}. `
+              : ""}
             It starts inactive. You can rename it and change everything else on
             the Prompt tab.
           </p>
@@ -400,16 +441,16 @@ export function AiView() {
         </div>
       ) : agents === null || agents.length === 0 ? (
         <EmptyState
-          action={channel && canManage ? creator : undefined}
+          action={openAccounts.length > 0 && canManage ? creator : undefined}
           description={
-            !channel
-              ? "Connect a WhatsApp number first — an agent is bound to the number that answers."
+            openAccounts.length === 0
+              ? "Connect a WhatsApp number or an Instagram account first — an agent answers on the account it is bound to."
               : canManage
                 ? "An agent answers from the material you give it. Create one, add a price list or a policy, then ask it something in the playground."
                 : "An owner creates the agent, gives it material and turns it on. Its answers appear in the Inbox."
           }
           icon={Bot}
-          title={channel ? "No agent yet" : "No number connected"}
+          title={openAccounts.length > 0 ? "No agent yet" : "No account connected"}
         />
       ) : (
         <div className="grid gap-5 lg:grid-cols-[220px_1fr]">
@@ -450,8 +491,17 @@ export function AiView() {
             <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-card px-4 py-3">
               <div className="min-w-0">
                 <p className="text-[11.5px] text-muted-foreground">Answering on</p>
-                <p className="truncate text-[13.5px] font-medium text-foreground">
-                  {channel?.display ?? channel?.phoneNumberId ?? "No number connected"}
+                <p className="flex items-center gap-2 truncate text-[13.5px] font-medium text-foreground">
+                  {boundAccount ? (
+                    <>
+                      <span className="shrink-0 rounded-md bg-secondary px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+                        {CHANNEL_LABEL[boundAccount.channel]}
+                      </span>
+                      <span className="truncate">{boundAccount.display}</span>
+                    </>
+                  ) : (
+                    "Account disconnected"
+                  )}
                 </p>
                 {onDuty > 1 ? (
                   <p className="mt-1 max-w-[22rem] text-[11px] leading-relaxed text-muted-foreground">

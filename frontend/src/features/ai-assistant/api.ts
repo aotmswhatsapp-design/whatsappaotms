@@ -5,6 +5,7 @@ import type {
   AgentDetail,
   AskResult,
   Channel,
+  ChannelAccountOption,
   CreateAgentInput,
   Run,
   RunFilters,
@@ -19,10 +20,16 @@ export { ApiError } from "@/lib/api/http";
  * The agents API. Nothing here sends a WhatsApp message: replies are produced
  * by the server's own runner, and `askAgent` is the playground.
  */
-export function fetchAgents(): Promise<{ agents: Agent[]; channel: Channel | null }> {
-  return request<{ agents: Agent[]; channel: Channel | null }>("/v1/agents", {
-    method: "GET",
-  });
+export function fetchAgents(): Promise<{
+  agents: Agent[];
+  channel: Channel | null;
+  accounts: ChannelAccountOption[];
+}> {
+  return request<{
+    agents: Agent[];
+    channel: Channel | null;
+    accounts: ChannelAccountOption[];
+  }>("/v1/agents", { method: "GET" });
 }
 
 export function fetchAgent(id: string): Promise<AgentDetail> {
