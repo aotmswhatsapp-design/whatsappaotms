@@ -1,6 +1,6 @@
 "use client";
 
-import { CopyField } from "./copy-field";
+import { CopyField } from "@/components/workspace/copy-field";
 
 /**
  * The two values Meta's Webhooks panel asks for, always in one place.

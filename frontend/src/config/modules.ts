@@ -23,6 +23,7 @@ export const MODULE_KEYS = [
   "crm",
   "team",
   "whatsapp",
+  "instagram",
   "billing",
   "profile",
 ] as const;
@@ -69,6 +70,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   crm: "Leads (CRM)",
   team: "Team",
   whatsapp: "WhatsApp",
+  instagram: "Instagram",
   billing: "Billing",
   profile: "Business profile",
 };
@@ -87,6 +89,7 @@ export const MODULE_HINTS: Record<ModuleKey, string> = {
   crm: "The pipeline, follow-up tasks and who receives new leads",
   team: "See members and pending invitations",
   whatsapp: "The connected number — read-only for anyone but you",
+  instagram: "Connect an Instagram professional account",
   billing: "Plan, usage and invoices",
   profile: "The details customers see about the business",
 };

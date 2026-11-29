@@ -3,6 +3,7 @@ import {
   BarChart3,
   Bot,
   Building2,
+  Camera,
   Contact,
   CreditCard,
   FileText,
@@ -167,6 +168,13 @@ export const workspaceNav: WorkspaceNavGroup[] = [
         icon: PlugZap,
         module: "whatsapp",
         statusKey: "whatsapp",
+      },
+      {
+        title: "Instagram",
+        href: "/workspace/instagram",
+        description: "Connect your Instagram professional account",
+        icon: Camera,
+        module: "instagram",
       },
       {
         title: "Team & permissions",

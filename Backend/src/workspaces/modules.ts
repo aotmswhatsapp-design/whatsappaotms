@@ -25,6 +25,7 @@ export const MODULE_KEYS = [
   "crm",
   "team",
   "whatsapp",
+  "instagram",
   "billing",
   "profile",
 ] as const;
@@ -81,6 +82,7 @@ export const MODULE_LABELS: Record<ModuleKey, string> = {
   crm: "Leads (CRM)",
   team: "Team",
   whatsapp: "WhatsApp connection",
+  instagram: "Instagram connection",
   billing: "Billing",
   profile: "Business profile",
 };

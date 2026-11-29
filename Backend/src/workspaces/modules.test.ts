@@ -53,6 +53,16 @@ test("only the owner may manage the WhatsApp number", () => {
   }
 });
 
+test("instagram is owner-only, like whatsapp", () => {
+  for (const role of ["ADMIN", "MANAGER", "AGENT"] as const) {
+    assert.equal(
+      MODULE_DEFAULTS[role].includes("instagram"),
+      false,
+      `${role} must not start with the Instagram module`,
+    );
+  }
+});
+
 test("every role lands somewhere: the inbox is never off by default", () => {
   for (const role of ["ADMIN", "MANAGER", "AGENT"] as const) {
     assert.equal(MODULE_DEFAULTS[role].includes("inbox"), true);
