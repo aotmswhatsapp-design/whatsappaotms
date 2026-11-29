@@ -54,11 +54,20 @@ import {
 } from "./template-send";
 
 const SEND_ACCOUNT_SELECT = {
-  phoneNumberId: true,
-  graphVersion: true,
-  accessTokenCipher: true,
-  status: true,
-} satisfies Prisma.WhatsAppAccountSelect;
+  channel: true,
+  externalId: true,
+  whatsapp: {
+    select: {
+      phoneNumberId: true,
+      graphVersion: true,
+      accessTokenCipher: true,
+      status: true,
+    },
+  },
+  instagram: {
+    select: { graphVersion: true, accessTokenCipher: true, status: true },
+  },
+} satisfies Prisma.ChannelAccountSelect;
 
 export interface ChannelView {
   phoneNumberId: string;
@@ -885,7 +894,7 @@ export class InboxService {
     // workspace connects a second number, and Meta would show the customer a
     // separate thread for it. The workspace filter keeps the pair honest even
     // if a row were ever mis-linked.
-    const account = await this.prisma.whatsAppAccount.findFirst({
+    const account = await this.prisma.channelAccount.findFirst({
       where: { id: conversation.accountId, workspaceId },
       select: SEND_ACCOUNT_SELECT,
     });
@@ -893,18 +902,23 @@ export class InboxService {
     if (!account) {
       throw new ConflictException({
         code: "NO_CHANNEL",
-        message: "Connect a WhatsApp number before sending messages.",
+        message: "Connect a WhatsApp number or an Instagram account before sending messages.",
       });
     }
+
+    const credentials =
+      account.channel === "INSTAGRAM" ? account.instagram : account.whatsapp;
 
     // A disconnected row is still here, because that is what keeps this
     // conversation readable — but it has no token, so nothing can leave through
     // it. The copy names the fix instead of failing later inside the sender.
-    if (account.status === "DISCONNECTED" || !account.accessTokenCipher) {
+    if (!credentials || credentials.status === "DISCONNECTED" || !credentials.accessTokenCipher) {
       throw new ConflictException({
         code: "NO_CHANNEL",
         message:
-          "This conversation's number is disconnected, so it cannot send. Reconnect the number and its history will be here waiting.",
+          account.channel === "INSTAGRAM"
+            ? "This conversation's Instagram account is disconnected, so it cannot send. Reconnect the account and its history will be here waiting."
+            : "This conversation's number is disconnected, so it cannot send. Reconnect the number and its history will be here waiting.",
       });
     }
 
@@ -912,9 +926,11 @@ export class InboxService {
       conversationId: conversation.id,
       waId: conversation.contact.waId,
       account: {
-        phoneNumberId: account.phoneNumberId,
-        graphVersion: account.graphVersion,
-        accessTokenCipher: account.accessTokenCipher,
+        channel: account.channel,
+        phoneNumberId: account.whatsapp?.phoneNumberId ?? null,
+        instagramId: account.channel === "INSTAGRAM" ? account.externalId : null,
+        graphVersion: credentials.graphVersion,
+        accessTokenCipher: credentials.accessTokenCipher,
       },
       windowOpen: windowOpen(conversation.lastInboundAt),
     };

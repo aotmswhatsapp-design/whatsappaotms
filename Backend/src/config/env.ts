@@ -219,6 +219,50 @@ export const envSchema = z.object({
    * the stored verdict instead of calling Graph again.
    */
   WHATSAPP_STATUS_TTL_MS: z.coerce.number().int().min(0).default(300_000),
+  /**
+   * Instagram Login. Optional like the WhatsApp platform app, so a local API
+   * still boots and the channel screen says which value is missing instead of
+   * inventing one.
+   */
+  INSTAGRAM_APP_ID: z
+    .string()
+    .regex(/^\d+$/, "INSTAGRAM_APP_ID is a numeric app id")
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  INSTAGRAM_APP_SECRET: z
+    .string()
+    .min(10)
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  /** A Facebook app delivering `object: "instagram"` signs with its own secret. */
+  FACEBOOK_APP_SECRET: z
+    .string()
+    .min(10)
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  INSTAGRAM_WEBHOOK_VERIFY_TOKEN: z
+    .string()
+    .min(8)
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  /** Must match Meta's panel exactly, scheme and path included. */
+  INSTAGRAM_OAUTH_REDIRECT_URL: z
+    .string()
+    .url()
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  INSTAGRAM_WEBHOOK_PUBLIC_URL: z
+    .string()
+    .url()
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  /** Test seam: point this at a local stub. */
+  INSTAGRAM_GRAPH_BASE_URL: z
+    .string()
+    .url()
+    .default("https://graph.instagram.com"),
+  /** Refresh this many days before the 60-day token lapses. */
+  INSTAGRAM_TOKEN_REFRESH_DAYS: z.coerce.number().int().min(1).max(30).default(7),
   /** Global per-IP ceiling: requests per window, and the window in ms. */
   THROTTLE_TTL_MS: z.coerce.number().int().min(1_000).default(60_000),
   THROTTLE_LIMIT: z.coerce.number().int().min(1).default(120),

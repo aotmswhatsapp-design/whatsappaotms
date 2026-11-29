@@ -48,7 +48,7 @@ export class ReplyIntake {
         select: { id: true, agentId: true },
       }),
       this.prisma.agent.findMany({
-        where: { whatsappAccountId: account.id },
+        where: { channelAccountId: account.id },
         orderBy: { createdAt: "asc" },
         select: { id: true, isActive: true },
       }),

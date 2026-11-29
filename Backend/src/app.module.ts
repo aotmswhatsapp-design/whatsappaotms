@@ -13,6 +13,7 @@ import { validateEnv } from "./config/env";
 import { CrmModule } from "./crm/crm.module";
 import { HealthModule } from "./health/health.module";
 import { InboxModule } from "./inbox/inbox.module";
+import { InstagramModule } from "./instagram/instagram.module";
 import { PrismaModule } from "./prisma/prisma.module";
 import { TemplatesModule } from "./templates/templates.module";
 import { WhatsAppModule } from "./whatsapp/whatsapp.module";
@@ -42,6 +43,7 @@ import { WhatsAppModule } from "./whatsapp/whatsapp.module";
     BotsModule,
     AuthModule,
     WhatsAppModule,
+    InstagramModule,
     BusinessModule,
     CrmModule,
     InboxModule,

@@ -137,7 +137,7 @@ class LeasedTable {
       name: "agent",
       description: null,
       isActive: true,
-      whatsappAccountId: "wa-1",
+      channelAccountId: "wa-1",
     }),
   };
 

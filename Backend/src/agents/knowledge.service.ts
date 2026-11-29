@@ -598,7 +598,7 @@ export class KnowledgeService {
         name: true,
         description: true,
         isActive: true,
-        whatsappAccountId: true,
+        channelAccountId: true,
       },
     });
 

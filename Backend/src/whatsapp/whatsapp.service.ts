@@ -50,11 +50,15 @@ export interface CheckResult {
   detail: string;
 }
 
-/** Where the connection stands. `details` means nothing is stored yet. */
-export type ConnectionStage = "details" | "webhook" | "live" | "error";
+import type {
+  ConnectionState,
+  ConnectionStage,
+} from "../common/channels/connection.types";
 
-/** The four signals the sidebar dot reads. `pending` is the amber one. */
-export type ConnectionState = "none" | "pending" | "live" | "error";
+// Re-exported so every existing `import { ConnectionStage } from
+// "./whatsapp.service"` keeps working. The re-export alone does not bind the
+// names in this file, which is why the import above sits beside it.
+export type { ConnectionState, ConnectionStage };
 
 export interface WebhookFacts {
   /** What to paste into Meta, or null when the API has no public URL set. */

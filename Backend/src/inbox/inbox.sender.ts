@@ -14,6 +14,7 @@ import type { BotCard, BotFlow, CardFile } from "../bots/bot.card";
 import { deliverCard } from "../bots/bot.render";
 import { snapshotOf } from "../bots/bot.snapshot";
 import { SecretBox } from "../common/crypto/secret-box";
+import { InstagramGraph } from "../instagram/instagram.graph";
 import { PrismaService } from "../prisma/prisma.service";
 import {
   MetaRequestError,
@@ -43,7 +44,12 @@ export interface UploadedMedia {
 }
 
 export interface AccountCredentials {
-  phoneNumberId: string;
+  /** Which channel this thread answers on. */
+  channel: "WHATSAPP" | "INSTAGRAM";
+  /** WhatsApp only; null on Instagram. */
+  phoneNumberId: string | null;
+  /** Instagram only; null on WhatsApp. The IGSID is the recipient. */
+  instagramId: string | null;
   graphVersion: string;
   accessTokenCipher: string;
 }
@@ -51,7 +57,7 @@ export interface AccountCredentials {
 export interface SendTarget {
   workspaceId: string;
   conversationId: string;
-  /** The customer's digits-only number. */
+  /** The customer's digits-only number, or the IGSID on Instagram. */
   waId: string;
   account: AccountCredentials;
 }
@@ -78,6 +84,7 @@ export class InboxSender {
   constructor(
     private readonly prisma: PrismaService,
     private readonly graph: InboxGraph,
+    private readonly instagram: InstagramGraph,
     private readonly storage: MediaStorage,
     private readonly box: SecretBox,
   ) {}
@@ -100,14 +107,24 @@ export class InboxSender {
     });
 
     try {
-      const wamid = await this.graph.sendText({
-        version: input.account.graphVersion,
-        token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
-        to: input.waId,
-        body: input.body,
-        contextWamid: input.quote?.wamid ?? null,
-      });
+      const wamid =
+        input.account.channel === "INSTAGRAM"
+          ? (
+              await this.instagram.sendText(
+                input.account.instagramId ?? "",
+                this.tokenOf(input.account),
+                input.waId,
+                input.body,
+              )
+            ).mid
+          : await this.graph.sendText({
+              version: input.account.graphVersion,
+              token: this.tokenOf(input.account),
+              phoneNumberId: input.account.phoneNumberId ?? "",
+              to: input.waId,
+              body: input.body,
+              contextWamid: input.quote?.wamid ?? null,
+            });
 
       const sentAt = new Date();
 
@@ -152,6 +169,8 @@ export class InboxSender {
     files: MessageView[];
     photos: MessageView[];
   }> {
+    refuseOnInstagram(input.account);
+
     const delivery = deliverCard(input.card);
 
     // Files first: the document is what was asked for, so it sits where a
@@ -213,7 +232,7 @@ export class InboxSender {
           ? await this.graph.sendText({
               version: input.account.graphVersion,
               token: this.tokenOf(input.account),
-              phoneNumberId: input.account.phoneNumberId,
+              phoneNumberId: input.account.phoneNumberId ?? "",
               to: input.waId,
               body: rendered.body,
               contextWamid: input.quote?.wamid ?? null,
@@ -221,7 +240,7 @@ export class InboxSender {
           : await this.graph.sendInteractive({
               version: input.account.graphVersion,
               token: this.tokenOf(input.account),
-              phoneNumberId: input.account.phoneNumberId,
+              phoneNumberId: input.account.phoneNumberId ?? "",
               to: input.waId,
               interactive: rendered.interactive,
               contextWamid: input.quote?.wamid ?? null,
@@ -293,7 +312,7 @@ export class InboxSender {
       const wamid = await this.graph.sendFileLink({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         to: input.waId,
         kind: input.file.kind,
         link: input.file.url,
@@ -357,7 +376,7 @@ export class InboxSender {
       const wamid = await this.graph.sendImageLink({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         to: input.waId,
         link: input.link,
         caption: null,
@@ -401,6 +420,8 @@ export class InboxSender {
       campaignId?: string;
     },
   ): Promise<MessageView> {
+    refuseOnInstagram(input.account);
+
     const row = await this.prisma.message.create({
       data: {
         workspaceId: input.workspaceId,
@@ -423,7 +444,7 @@ export class InboxSender {
       const wamid = await this.graph.sendTemplate({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         to: input.waId,
         name: input.name,
         language: input.language,
@@ -460,6 +481,8 @@ export class InboxSender {
       agentId?: string;
     },
   ): Promise<MessageView> {
+    refuseOnInstagram(input.account);
+
     const { file } = input;
 
     if (!file.buffer || file.buffer.length === 0) {
@@ -506,7 +529,7 @@ export class InboxSender {
       const mediaId = await this.graph.uploadMedia({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         bytes: file.buffer,
         mime: file.mimetype,
         fileName: name ?? "file",
@@ -515,7 +538,7 @@ export class InboxSender {
       const wamid = await this.graph.sendMedia({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         to: input.waId,
         kind,
         mediaId,
@@ -554,6 +577,8 @@ export class InboxSender {
   async location(
     input: SendTarget & LocationContents,
   ): Promise<MessageView> {
+    refuseOnInstagram(input.account);
+
     const contents: LocationContents = {
       latitude: input.latitude,
       longitude: input.longitude,
@@ -578,7 +603,7 @@ export class InboxSender {
       const wamid = await this.graph.sendLocation({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         to: input.waId,
         latitude: input.latitude,
         longitude: input.longitude,
@@ -611,6 +636,8 @@ export class InboxSender {
   async contacts(
     input: SendTarget & { contacts: ContactCardInput[] },
   ): Promise<MessageView> {
+    refuseOnInstagram(input.account);
+
     const names = input.contacts.map((card) => card.name).join(", ");
 
     const row = await this.prisma.message.create({
@@ -630,7 +657,7 @@ export class InboxSender {
       const wamid = await this.graph.sendContacts({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         to: input.waId,
         contacts: input.contacts,
       });
@@ -664,6 +691,8 @@ export class InboxSender {
   async reaction(
     input: SendTarget & { target: Quote; emoji: string },
   ): Promise<MessageView | null> {
+    refuseOnInstagram(input.account);
+
     const previous = await this.prisma.message.findFirst({
       where: {
         conversationId: input.conversationId,
@@ -679,7 +708,7 @@ export class InboxSender {
         await this.graph.sendReaction({
           version: input.account.graphVersion,
           token: this.tokenOf(input.account),
-          phoneNumberId: input.account.phoneNumberId,
+          phoneNumberId: input.account.phoneNumberId ?? "",
           to: input.waId,
           messageId: input.target.wamid,
           emoji: "",
@@ -714,7 +743,7 @@ export class InboxSender {
       const wamid = await this.graph.sendReaction({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         to: input.waId,
         messageId: input.target.wamid,
         emoji: input.emoji,
@@ -753,6 +782,10 @@ export class InboxSender {
   async typing(
     input: SendTarget,
   ): Promise<{ sent: boolean; reason: "no-inbound" | "meta" | null }> {
+    // Instagram has no typing indicator. This call is a courtesy, so silence is
+    // the honest answer — an exception over a working thread is not.
+    if (input.account.channel !== "WHATSAPP") return { sent: false, reason: null };
+
     const newest = await this.newestInbound(input.conversationId);
 
     if (!newest) return { sent: false, reason: "no-inbound" };
@@ -761,7 +794,7 @@ export class InboxSender {
       await this.graph.markReadAndTyping({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         messageId: newest,
       });
 
@@ -781,6 +814,9 @@ export class InboxSender {
   async read(
     input: SendTarget,
   ): Promise<{ sent: boolean; reason: "no-inbound" | "meta" | null }> {
+    // Same silence as the typing bubble: Instagram has no read-receipt API.
+    if (input.account.channel !== "WHATSAPP") return { sent: false, reason: null };
+
     const newest = await this.newestInbound(input.conversationId);
 
     if (!newest) return { sent: false, reason: "no-inbound" };
@@ -789,7 +825,7 @@ export class InboxSender {
       await this.graph.markRead({
         version: input.account.graphVersion,
         token: this.tokenOf(input.account),
-        phoneNumberId: input.account.phoneNumberId,
+        phoneNumberId: input.account.phoneNumberId ?? "",
         messageId: newest,
       });
 
@@ -832,7 +868,12 @@ export class InboxSender {
         conversation: {
           select: {
             account: {
-              select: { accessTokenCipher: true, graphVersion: true },
+              select: {
+                channel: true,
+                whatsapp: {
+                  select: { accessTokenCipher: true, graphVersion: true },
+                },
+              },
             },
           },
         },
@@ -856,11 +897,12 @@ export class InboxSender {
     }
 
     const { account } = message.conversation;
+    const credentials = account.channel === "WHATSAPP" ? account.whatsapp : null;
 
     // Meta hands the bytes back only to the number's token, and a disconnected
     // row no longer has one. The message itself is still readable — only the
     // download waits for a reconnect.
-    if (!account.accessTokenCipher) {
+    if (!credentials?.accessTokenCipher) {
       throw new ConflictException({
         code: "NO_CHANNEL",
         message:
@@ -872,8 +914,8 @@ export class InboxSender {
 
     try {
       fetched = await this.graph.fetchMedia({
-        version: account.graphVersion,
-        token: this.box.open(account.accessTokenCipher),
+        version: credentials.graphVersion,
+        token: this.box.open(credentials.accessTokenCipher),
         mediaId: message.mediaId,
       });
     } catch (error) {
@@ -963,6 +1005,20 @@ function toHttp(error: unknown): unknown {
  */
 function quoteIndex(quote: Quote | null): Map<string, string> | undefined {
   return quote ? new Map([[quote.wamid, quote.id]]) : undefined;
+}
+
+/**
+ * Instagram has no templates, cards, locations, contact cards or reactions.
+ * Refusing is honest; silently downgrading to text would put something in the
+ * log that never reached the customer.
+ */
+function refuseOnInstagram(account: AccountCredentials): void {
+  if (account.channel !== "WHATSAPP") {
+    throw new BadRequestException({
+      message: "Instagram has no cards, files, templates or locations. Send text instead.",
+      code: "INSTAGRAM_TEXT_ONLY",
+    });
+  }
 }
 
 function reasonOf(error: unknown): string {

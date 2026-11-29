@@ -89,7 +89,15 @@ export class Deliverer {
       workspaceId: campaign.workspaceId,
       conversationId: conversation.id,
       waId: contact.waId,
-      account,
+      // Campaigns are WhatsApp templates, so the target is always a number —
+      // Instagram has no templates to send.
+      account: {
+        channel: "WHATSAPP",
+        phoneNumberId: account.phoneNumberId,
+        instagramId: null,
+        graphVersion: account.graphVersion,
+        accessTokenCipher: account.accessTokenCipher,
+      },
       name: campaign.templateName,
       language: campaign.templateLanguage,
       components: built.components,

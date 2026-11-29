@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 
 import { AuthModule } from "../auth/auth.module";
 import { SecretBox } from "../common/crypto/secret-box";
+import { InstagramGraphModule } from "../instagram/instagram.graph.module";
 import { TemplateMediaModule } from "../templates/template-media.module";
 import { WorkspacesModule } from "../workspaces/workspaces.module";
 import { InboxController } from "./inbox.controller";
@@ -25,9 +26,12 @@ import { MediaStorage } from "./media.storage";
  *
  * `TemplateMediaModule` is imported only for `TemplatePhoto`: sending a
  * template whose header is an image needs the link to that image.
+ *
+ * `InstagramGraphModule` is imported for the one text send that leaves through
+ * Instagram. It is a leaf module on purpose — see the note in its own file.
  */
 @Module({
-  imports: [AuthModule, WorkspacesModule, TemplateMediaModule],
+  imports: [AuthModule, WorkspacesModule, TemplateMediaModule, InstagramGraphModule],
   controllers: [InboxController],
   providers: [
     InboxService,

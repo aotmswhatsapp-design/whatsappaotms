@@ -196,9 +196,12 @@ export class ReplyService {
         contact: { select: { waId: true } },
         account: {
           select: {
-            phoneNumberId: true,
-            graphVersion: true,
-            accessTokenCipher: true,
+            channel: true,
+            externalId: true,
+            whatsapp: {
+              select: { phoneNumberId: true, graphVersion: true, accessTokenCipher: true },
+            },
+            instagram: { select: { graphVersion: true, accessTokenCipher: true } },
           },
         },
       },
@@ -209,12 +212,14 @@ export class ReplyService {
       return;
     }
 
-    // The number's row survives a disconnect so the thread stays readable, but
+    // The account's row survives a disconnect so the thread stays readable, but
     // its token does not. Answering through it is impossible, and failing here
     // keeps the run's record honest instead of letting the sender throw.
     const { account } = conversation;
+    const credentials =
+      account.channel === "INSTAGRAM" ? account.instagram : account.whatsapp;
 
-    if (!account.accessTokenCipher) {
+    if (!credentials?.accessTokenCipher) {
       await this.skip(run.id, "no-channel");
       return;
     }
@@ -224,9 +229,11 @@ export class ReplyService {
       conversationId: conversation.id,
       waId: conversation.contact.waId,
       account: {
-        phoneNumberId: account.phoneNumberId,
-        graphVersion: account.graphVersion,
-        accessTokenCipher: account.accessTokenCipher,
+        channel: account.channel,
+        phoneNumberId: account.whatsapp?.phoneNumberId ?? null,
+        instagramId: account.channel === "INSTAGRAM" ? account.externalId : null,
+        graphVersion: credentials.graphVersion,
+        accessTokenCipher: credentials.accessTokenCipher,
       },
     };
 
@@ -300,7 +307,7 @@ export class ReplyService {
     // is decided by it; one it cannot is put to the model, which is the only
     // case where a model can read it better.
     const routing = await this.router.chooseSmart({
-      whatsappAccountId: conversation.accountId,
+      channelAccountId: conversation.accountId,
       agentId: conversation.agentId,
       question,
     });

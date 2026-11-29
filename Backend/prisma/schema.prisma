@@ -87,6 +87,9 @@ model Workspace {
   /// Tenant data. Every conversation, message and contact is scoped here so
   /// one agent's inbox cannot read another workspace's threads.
   whatsapp      WhatsAppAccount[]
+  /// Every connected account, whichever channel answers it. `whatsapp` stays
+  /// because a number's own columns are still the number's; this is identity.
+  channelAccounts ChannelAccount[]
   contacts      Contact[]
   conversations Conversation[]
   messages      Message[]
@@ -325,10 +328,11 @@ model WhatsAppAccount {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  conversations Conversation[]
-  /// Several of these may be on duty at once: a new thread is routed to the
-  /// one whose description fits it, and keeps that one for the whole thread.
-  agents        Agent[]
+  /// The shared identity row. Same id, one-to-one. Deleting the parent deletes
+  /// this row, which is what the migration's foreign key encodes. Threads and
+  /// agents point at the parent now, so they no longer have a back-relation
+  /// here — reading them goes through `ChannelAccount`.
+  channel ChannelAccount @relation(fields: [id], references: [id], onDelete: Cascade)
 
   /// A delivery is looked up by the number alone, which is why the column is
   /// unique rather than indexed.
@@ -431,6 +435,8 @@ model Contact {
   /// the list so an agent can recognise the row without opening the CRM.
   externalId   String?   @map("external_id")
   tags         String[]  @default([])
+  /// The `@username` for an Instagram contact. `waId` holds the IGSID.
+  handle       String?
   lastSeenAt   DateTime? @map("last_seen_at")
   createdAt    DateTime  @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
@@ -483,7 +489,7 @@ model Conversation {
   updatedAt          DateTime           @updatedAt @map("updated_at")
 
   workspace  Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  account    WhatsAppAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  account    ChannelAccount  @relation(fields: [accountId], references: [id], onDelete: Cascade)
   contact    Contact         @relation(fields: [contactId], references: [id], onDelete: Cascade)
   assignedTo User?           @relation("ConversationAssignee", fields: [assignedToUserId], references: [id], onDelete: SetNull)
   aiPausedBy User?           @relation("AiPauseActor", fields: [aiPausedByUserId], references: [id], onDelete: SetNull)
@@ -968,7 +974,7 @@ enum AgentRunStatus {
 model Agent {
   id                String   @id @default(uuid()) @db.Uuid
   workspaceId       String   @map("workspace_id") @db.Uuid
-  whatsappAccountId String   @map("whatsapp_account_id") @db.Uuid
+  channelAccountId  String   @map("channel_account_id") @db.Uuid
   name              String
   description       String?
   /// The instructions. Never a place for customer text: that arrives as a turn.
@@ -985,7 +991,7 @@ model Agent {
   updatedAt         DateTime @updatedAt @map("updated_at")
 
   workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  account       WhatsAppAccount   @relation(fields: [whatsappAccountId], references: [id], onDelete: Cascade)
+  account       ChannelAccount    @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
   sources       KnowledgeSource[]
   runs          AgentRun[]
   messages      Message[]
@@ -994,7 +1000,7 @@ model Agent {
   /// The cards a customer walks through. One per agent, written whole.
   botFlow       BotFlow?
 
-  @@index([whatsappAccountId, isActive])
+  @@index([channelAccountId, isActive])
   @@index([workspaceId, createdAt])
   @@map("agents")
 }
@@ -1252,4 +1258,141 @@ model CrmSettings {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@map("crm_settings")
+}
+
+// ---------------------------------------------------------------------------
+// Channels: one identity that every conversation and agent points at.
+//
+// A row here says "this workspace owns this account id". The channel-specific
+// columns stay in their own tables, joined one-to-one on the same uuid, because
+// a WhatsApp number and an Instagram account share nothing but the need for one
+// id that Conversation, Agent and the queue can point at.
+// ---------------------------------------------------------------------------
+
+enum Channel {
+  WHATSAPP
+  INSTAGRAM
+}
+
+enum InstagramStatus {
+  CONNECTED
+  TOKEN_EXPIRED
+  PERMISSION_MISSING
+  DISCONNECTED
+}
+
+enum ChannelJobKind {
+  COMMENT
+  MESSAGE
+  POSTBACK
+  TOKEN_REFRESH
+}
+
+enum ChannelJobStatus {
+  PENDING
+  RUNNING
+  DONE
+  FAILED
+}
+
+enum InstagramEventStatus {
+  RECEIVED
+  FORWARDED
+  IGNORED
+  FAILED
+}
+
+model ChannelAccount {
+  id          String   @id @default(uuid()) @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  /// Who connected it. Audit trail; tenancy is `workspaceId`.
+  userId      String   @map("user_id") @db.Uuid
+  channel     Channel
+  /// `phone_number_id` for WhatsApp, `instagram_id` for Instagram.
+  externalId  String   @map("external_id")
+  label       String?
+  lastEventAt DateTime? @map("last_event_at")
+  eventCount  Int       @default(0) @map("event_count")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  whatsapp      WhatsAppAccount?
+  instagram     InstagramAccount?
+  agents        Agent[]
+  conversations Conversation[]
+  channelJobs   ChannelJob[]
+
+  @@unique([channel, externalId])
+  @@index([workspaceId, channel])
+  @@map("channel_accounts")
+}
+
+model InstagramAccount {
+  id                  String          @id @db.Uuid
+  username            String?
+  accountType         String?         @map("account_type")
+  /// Null after a disconnect: the row and its threads survive, the credential
+  /// does not. Same rule as `whatsapp_accounts`.
+  accessTokenCipher   String?         @map("access_token_cipher")
+  tokenExpiresAt      DateTime?       @map("token_expires_at")
+  webhookSubscribedAt DateTime?       @map("webhook_subscribed_at")
+  webhookVerifiedAt   DateTime?       @map("webhook_verified_at")
+  status              InstagramStatus @default(CONNECTED)
+  statusReason        String?         @map("status_reason")
+  graphVersion        String          @map("graph_version")
+  createdAt           DateTime        @default(now()) @map("created_at")
+  updatedAt           DateTime        @updatedAt @map("updated_at")
+
+  account ChannelAccount @relation(fields: [id], references: [id], onDelete: Cascade)
+
+  @@map("instagram_accounts")
+}
+
+model ChannelJob {
+  id               String           @id @default(uuid()) @db.Uuid
+  workspaceId      String           @map("workspace_id") @db.Uuid
+  channelAccountId String           @map("channel_account_id") @db.Uuid
+  kind             ChannelJobKind
+  payload          Json
+  dedupeKey        String           @unique @map("dedupe_key")
+  status           ChannelJobStatus @default(PENDING)
+  attempts         Int              @default(0)
+  runAt            DateTime         @default(now()) @map("run_at")
+  lockedAt         DateTime?        @map("locked_at")
+  lastError        String?          @map("last_error")
+  createdAt        DateTime         @default(now()) @map("created_at")
+  updatedAt        DateTime         @updatedAt @map("updated_at")
+
+  account ChannelAccount @relation(fields: [channelAccountId], references: [id], onDelete: Cascade)
+
+  @@index([status, runAt])
+  @@index([workspaceId, createdAt])
+  @@map("channel_jobs")
+}
+
+model InstagramEvent {
+  id               String               @id @default(uuid()) @db.Uuid
+  channelAccountId String?              @map("channel_account_id") @db.Uuid
+  workspaceId      String?              @map("workspace_id") @db.Uuid
+  field            String
+  payload          Json
+  status           InstagramEventStatus @default(RECEIVED)
+  reason           String?
+  createdAt        DateTime             @default(now()) @map("created_at")
+
+  @@index([workspaceId, createdAt])
+  @@index([status, createdAt])
+  @@map("instagram_events")
+}
+
+model WebhookHandshake {
+  channel         Channel   @id
+  verifiedAt      DateTime? @map("verified_at")
+  lastAttemptAt   DateTime? @map("last_attempt_at")
+  lastAttemptHint String?   @map("last_attempt_hint")
+  lastAttemptOk   Boolean?  @map("last_attempt_ok")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  @@map("webhook_handshakes")
 }

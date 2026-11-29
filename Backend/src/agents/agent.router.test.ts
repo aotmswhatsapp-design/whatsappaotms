@@ -18,7 +18,7 @@ const ask = (
   router: AgentRouter,
   question: string,
   agentId: string | null = null,
-) => router.choose({ whatsappAccountId: "acct-1", agentId, question });
+) => router.choose({ channelAccountId: "acct-1", agentId, question });
 
 test("nobody on duty means no agent, so the thread stays for a person", async () => {
   assert.deepEqual(await ask(routerOf([]), "how much is delivery?"), {
@@ -129,7 +129,7 @@ const smart = (
   question: string,
   agentId: string | null = null,
 ): Promise<SmartRouting> =>
-  router.chooseSmart({ whatsappAccountId: "acct-1", agentId, question });
+  router.chooseSmart({ channelAccountId: "acct-1", agentId, question });
 
 test("a question the words already settle never costs a model call", async () => {
   const { ai, seen } = aiOf({ ok: true, text: "billing" });

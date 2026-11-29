@@ -32,6 +32,9 @@ function service(account: Record<string, unknown> | null) {
       }),
     },
     whatsAppAccount: {
+      findFirst: async () => null,
+    },
+    channelAccount: {
       findFirst: async () => account,
     },
   } as unknown as PrismaService;
@@ -55,10 +58,15 @@ function service(account: Record<string, unknown> | null) {
 
 test("a disconnected number refuses to send and names the fix", async () => {
   const inbox = service({
-    status: "DISCONNECTED",
-    phoneNumberId: "pn-1",
-    graphVersion: "v21.0",
-    accessTokenCipher: null,
+    channel: "WHATSAPP",
+    externalId: "pn-1",
+    whatsapp: {
+      status: "DISCONNECTED",
+      phoneNumberId: "pn-1",
+      graphVersion: "v21.0",
+      accessTokenCipher: null,
+    },
+    instagram: null,
   });
 
   await assert.rejects(

@@ -91,12 +91,12 @@ export class AgentRouter {
   ) {}
 
   async choose(input: {
-    whatsappAccountId: string;
+    channelAccountId: string;
     /** The thread's current owner, if it has one. */
     agentId: string | null;
     question: string;
   }): Promise<Routing> {
-    const agents = await this.shortlist(input.whatsappAccountId);
+    const agents = await this.shortlist(input.channelAccountId);
 
     return decide(agents, input).routing;
   }
@@ -115,11 +115,11 @@ export class AgentRouter {
    * are all "the model did not decide" and cost nothing but the wait.
    */
   async chooseSmart(input: {
-    whatsappAccountId: string;
+    channelAccountId: string;
     agentId: string | null;
     question: string;
   }): Promise<SmartRouting> {
-    const agents = await this.shortlist(input.whatsappAccountId);
+    const agents = await this.shortlist(input.channelAccountId);
     const { routing, confident } = decide(agents, input);
 
     if (confident || !this.ai?.configured) return { ...routing, via: "local" };
@@ -131,9 +131,9 @@ export class AgentRouter {
       : { ...routing, via: "fallback" };
   }
 
-  private async shortlist(whatsappAccountId: string): Promise<Candidate[]> {
+  private async shortlist(channelAccountId: string): Promise<Candidate[]> {
     return this.prisma.agent.findMany({
-      where: { whatsappAccountId, isActive: true },
+      where: { channelAccountId, isActive: true },
       orderBy: { createdAt: "asc" },
       take: MAX_CANDIDATES,
       select: { id: true, name: true, description: true },

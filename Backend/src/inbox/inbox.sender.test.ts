@@ -16,7 +16,9 @@ import type { MessageSource } from "./inbox.view";
  */
 
 const ACCOUNT = {
+  channel: "WHATSAPP" as const,
   phoneNumberId: "pn-1",
+  instagramId: null,
   graphVersion: "v21.0",
   accessTokenCipher: "cipher",
 };
@@ -171,6 +173,7 @@ const box = { open: () => "token" };
 function sender(graph: FakeGraph, prisma = new FakePrisma()): InboxSender {
   return new InboxSender(
     prisma as unknown as never,
+    graph as unknown as never,
     graph as unknown as never,
     storage as unknown as never,
     box as unknown as never,

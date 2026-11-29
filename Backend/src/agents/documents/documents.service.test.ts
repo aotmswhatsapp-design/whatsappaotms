@@ -15,7 +15,9 @@ const target: SendTarget = {
   conversationId: "conv-1",
   waId: "919999999999",
   account: {
+    channel: "WHATSAPP",
     phoneNumberId: "1543627538823509",
+    instagramId: null,
     graphVersion: "v21.0",
     accessTokenCipher: "cipher",
   },
