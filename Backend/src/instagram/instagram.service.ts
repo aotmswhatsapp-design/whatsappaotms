@@ -112,15 +112,22 @@ export class InstagramService {
   config(): {
     enabled: boolean;
     appId: string | null;
+    appSecretSet: boolean;
     redirectUri: string | null;
     graphVersion: string;
     verifyToken: string | null;
   } {
     const appId = this.env.get<string>("INSTAGRAM_APP_ID") ?? null;
+    // The code exchange signs with the secret, so an id and a redirect URI
+    // without it produce a consent screen that always ends on `?s=failed` —
+    // which reads as Meta refusing the account rather than as a value nobody
+    // set. `config` reports the fact; the screen names the variable.
+    const appSecretSet = Boolean(this.env.get<string>("INSTAGRAM_APP_SECRET"));
 
     return {
-      enabled: Boolean(appId && this.redirectUri),
+      enabled: Boolean(appId && appSecretSet && this.redirectUri),
       appId,
+      appSecretSet,
       redirectUri: this.redirectUri,
       graphVersion: this.graphVersion,
       // One per deployment, not per workspace: the operator pastes it into
@@ -134,9 +141,10 @@ export class InstagramService {
     const { workspaceId } = await this.workspaces.primaryFor(claims);
 
     const appId = this.env.get<string>("INSTAGRAM_APP_ID");
+    const appSecret = this.env.get<string>("INSTAGRAM_APP_SECRET");
     const redirectUri = this.redirectUri;
 
-    if (!appId || !redirectUri) {
+    if (!appId || !appSecret || !redirectUri) {
       throw new ServiceUnavailableException({
         message: "Instagram is not configured on this deployment.",
         code: "INSTAGRAM_NOT_CONFIGURED",

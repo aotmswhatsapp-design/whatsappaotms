@@ -61,6 +61,8 @@ export interface StatusPayload {
 export interface ConfigPayload {
   enabled: boolean;
   appId: string | null;
+  /** Whether the secret is set. The value itself never leaves the API. */
+  appSecretSet: boolean;
   redirectUri: string | null;
   graphVersion: string;
   verifyToken: string | null;

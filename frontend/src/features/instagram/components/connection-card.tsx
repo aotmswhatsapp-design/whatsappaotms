@@ -105,6 +105,12 @@ export function ConnectionCard({
   const [payload, setPayload] = React.useState<ConnectionPayload | null>(null);
   const [status, setStatus] = React.useState<StatusPayload | null>(null);
   const [config, setConfig] = React.useState<ConfigPayload | null>(null);
+  // `null` alone cannot say which of "this deployment has no Instagram app" and
+  // "that read failed" is true, and the two need different sentences.
+  const [configStatus, setConfigStatus] = React.useState<
+    "loading" | "loaded" | "failed"
+  >("loading");
+  const [configAttempt, setConfigAttempt] = React.useState(0);
   const [queue, setQueue] = React.useState<QueuePayload | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [loadError, setLoadError] = React.useState<string | null>(null);
@@ -127,8 +133,6 @@ export function ConnectionCard({
   }, []);
 
   // The first read, inline, so the state updates stay in the promise callbacks.
-  // A failing `config` is not an error: it means this deployment has no
-  // Instagram app yet, and the screen says which value is missing.
   React.useEffect(() => {
     let live = true;
 
@@ -146,18 +150,34 @@ export function ConnectionCard({
         if (live) setLoading(false);
       });
 
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  // Whether the deployment has an Instagram app is a separate question with a
+  // separate failure: the stored connection can be readable while this route
+  // is not. It is retryable because the owner has no other way back in without
+  // reloading the whole page.
+  React.useEffect(() => {
+    let live = true;
+
     fetchConfig()
       .then((next) => {
-        if (live) setConfig(next);
+        if (!live) return;
+        setConfig(next);
+        setConfigStatus("loaded");
       })
       .catch(() => {
-        if (live) setConfig(null);
+        if (!live) return;
+        setConfig(null);
+        setConfigStatus("failed");
       });
 
     return () => {
       live = false;
     };
-  }, []);
+  }, [configAttempt]);
 
   const accountKey = payload?.account?.instagramId ?? null;
 
@@ -279,8 +299,13 @@ export function ConnectionCard({
           <DetailsBody
             busy={busy}
             config={config}
+            configStatus={configStatus}
             callbackUrl={callbackUrl}
             onConnect={connectMeta}
+            onRetryConfig={() => {
+              setConfigStatus("loading");
+              setConfigAttempt((count) => count + 1);
+            }}
           />
         ) : null}
 
@@ -386,18 +411,101 @@ function StageHeading({
   );
 }
 
+/** Where the token lives, in the one sentence both branches owe the reader. */
+function PrivacyNote() {
+  return (
+    <p className="flex items-start gap-2 text-[13px] leading-relaxed text-muted-foreground">
+      <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      The access token is stored encrypted and never leaves the API. Personal
+      and creator accounts are refused: messages and comments can only be
+      answered on a professional account.
+    </p>
+  );
+}
+
+/**
+ * The details stage, in every shape it can arrive in.
+ *
+ * A deployment with no Instagram app cannot be connected by anybody, so the
+ * screen must not offer a button whose only answer is 503: an owner reads that
+ * as a broken product, not as a channel nobody has switched on. The missing
+ * values still matter, but they are the operator's words rather than the
+ * customer's, so they sit behind a disclosure nobody opens by accident.
+ *
+ * "Loading" and "that read failed" get their own shape for the same reason the
+ * rest of this file does not reuse one sentence for several facts.
+ */
 function DetailsBody({
   config,
+  configStatus,
   callbackUrl,
   busy,
   onConnect,
+  onRetryConfig,
 }: {
   config: ConfigPayload | null;
+  configStatus: "loading" | "loaded" | "failed";
   callbackUrl: string | null;
   busy: string | null;
   onConnect: () => Promise<void>;
+  onRetryConfig: () => void;
 }) {
-  const ready = config?.enabled === true;
+  if (configStatus === "loading") {
+    return (
+      <div className="mt-5 space-y-3" aria-hidden="true">
+        <div className="h-4 w-3/4 animate-pulse rounded bg-secondary" />
+        <div className="h-9 w-44 animate-pulse rounded bg-secondary" />
+      </div>
+    );
+  }
+
+  if (configStatus === "failed" || !config) {
+    return (
+      <div className="mt-5 space-y-4">
+        <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+          The connection settings could not be read just now, so this screen
+          cannot say whether Instagram is switched on for this workspace.
+          Nothing is connected yet either way.
+        </p>
+        <Button variant="outline" onClick={onRetryConfig}>
+          Retry
+        </Button>
+      </div>
+    );
+  }
+
+  if (!config.enabled) {
+    // Named rather than counted: an operator who sees the list can act on it,
+    // and one of the three missing is a different fault from none being set.
+    const missing = [
+      config.appId ? null : "INSTAGRAM_APP_ID",
+      config.appSecretSet ? null : "INSTAGRAM_APP_SECRET",
+      config.redirectUri ? null : "INSTAGRAM_OAUTH_REDIRECT_URL",
+    ].filter((key): key is string => key !== null);
+
+    return (
+      <div className="mt-5 space-y-5">
+        <p className="text-[13.5px] leading-relaxed text-muted-foreground">
+          Instagram messaging is not switched on for this workspace yet. It
+          runs on one Meta app, owned by whoever operates this deployment, so
+          there is no key for you to paste and nothing to install.
+        </p>
+
+        <details className="rounded-lg border border-border px-3.5 py-3">
+          <summary className="cursor-pointer text-[12.5px] font-medium text-foreground">
+            Setup details, for the platform team
+          </summary>
+          <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
+            {missing.length === 0
+              ? "Both values are present, so the state reported here disagrees with the configuration. Check the API log."
+              : `${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} still unset on the server.`}
+          </p>
+        </details>
+
+        <PrivacyNote />
+      </div>
+    );
+  }
 
   return (
     <div className="mt-5 space-y-5">
@@ -407,27 +515,13 @@ function DetailsBody({
         here, so there are no keys to copy.
       </p>
 
-      <div>
-        <Button disabled={!ready || busy === "connect"} onClick={() => void onConnect()}>
-          {busy === "connect" ? "Opening Meta…" : "Continue with Instagram"}
-        </Button>
-        {ready ? null : (
-          <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
-            Instagram Login is not configured on this server. An operator must set{" "}
-            <code className="font-mono">INSTAGRAM_APP_ID</code> and{" "}
-            <code className="font-mono">INSTAGRAM_OAUTH_REDIRECT_URL</code>.
-          </p>
-        )}
-      </div>
+      <Button disabled={busy === "connect"} onClick={() => void onConnect()}>
+        {busy === "connect" ? "Opening Meta…" : "Continue with Instagram"}
+      </Button>
 
       <MetaFields callbackUrl={callbackUrl} config={config} />
 
-      <p className="flex items-start gap-2 text-[13px] leading-relaxed text-muted-foreground">
-        <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        The access token is stored encrypted and never leaves the API. Personal
-        and creator accounts are refused: messages and comments can only be
-        answered on a professional account.
-      </p>
+      <PrivacyNote />
     </div>
   );
 }
