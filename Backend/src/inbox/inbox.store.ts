@@ -1,5 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
-import type { MessageKind, MessageStatus, Prisma } from "@prisma/client";
+import type { MessageKind, Prisma } from "@prisma/client";
 
 import { PrismaService } from "../prisma/prisma.service";
 import { contactFor } from "./contact.identity";
@@ -8,18 +8,10 @@ import type {
   ParsedDeliveryStatus,
   ParsedMessage,
 } from "./inbox.payload";
+import { statusAdvances, statusFor } from "./inbox.status";
 import { kindLabel } from "./inbox.view";
 
 const PREVIEW_LIMIT = 140;
-
-/** How far along the delivery chain a status is. FAILED is handled separately. */
-const RANK: Record<MessageStatus, number> = {
-  QUEUED: 0,
-  SENT: 1,
-  DELIVERED: 2,
-  READ: 3,
-  FAILED: 4,
-};
 
 export interface StoreAccount {
   id: string;
@@ -322,7 +314,7 @@ export class InboxStore {
       select: { id: true, status: true, deliveredAt: true },
     });
 
-    if (!existing || !advances(existing.status, next)) return;
+    if (!existing || !statusAdvances(existing.status, next)) return;
 
     const now = new Date();
 
@@ -332,7 +324,7 @@ export class InboxStore {
         next === "failed"
           ? { status: "FAILED", errorReason: error ?? "Meta rejected this message." }
           : {
-              status: targetOf(next),
+              status: statusFor(next),
               ...(next === "delivered" ? { deliveredAt: now } : {}),
               // A "read" implies "delivered": Meta may skip the middle event.
               ...(next === "read"
@@ -341,19 +333,6 @@ export class InboxStore {
             },
     });
   }
-}
-
-function advances(current: MessageStatus, next: ParsedDeliveryStatus): boolean {
-  if (current === "READ") return false;
-  if (next === "failed") return current === "QUEUED" || current === "SENT";
-
-  return RANK[targetOf(next)] > RANK[current];
-}
-
-function targetOf(next: Exclude<ParsedDeliveryStatus, "failed">): MessageStatus {
-  if (next === "sent") return "SENT";
-  if (next === "delivered") return "DELIVERED";
-  return "READ";
 }
 
 /** What the list shows when the message has no text of its own. */

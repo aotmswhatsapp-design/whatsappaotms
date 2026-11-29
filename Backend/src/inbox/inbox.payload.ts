@@ -76,7 +76,13 @@ export type ParsedDeliveryStatus = "sent" | "delivered" | "read" | "failed";
 export interface ParsedStatus {
   wamid: string;
   status: ParsedDeliveryStatus;
+  /** Meta's sentence, as it wrote it. */
   error: string | null;
+  /**
+   * Meta's numeric code, as text (`131042`, …). The sentence says what happened;
+   * the code says which fix applies, which is why both are kept.
+   */
+  code: string | null;
 }
 
 /** One `entry[].changes[]` item that carries messages for one number. */
@@ -395,10 +401,12 @@ function parseStatus(input: unknown): ParsedStatus | null {
 
   const errors = Array.isArray(status?.errors) ? status.errors : [];
   const first = objectAt(errors[0]);
+  const code = first?.code;
 
   return {
     wamid,
     status: value,
     error: stringAt(first?.title) ?? stringAt(first?.message),
+    code: typeof code === "number" ? String(code) : stringAt(code),
   };
 }

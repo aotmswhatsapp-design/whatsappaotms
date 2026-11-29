@@ -6,6 +6,7 @@ import type { ConfigService } from "@nestjs/config";
 
 import type { ReplyIntake } from "../agents/reply.intake";
 import type { SecretBox } from "../common/crypto/secret-box";
+import type { LeadAlerts } from "../crm/lead.alerts";
 import type { LeadIntake } from "../crm/lead.intake";
 import type { HistoryStore } from "../inbox/history.store";
 import type { InboxStore } from "../inbox/inbox.store";
@@ -62,6 +63,10 @@ function fake(row: Record<string, unknown> = account) {
   const queued: unknown[] = [];
   const classified: unknown[] = [];
   const accountUpdates: Record<string, unknown>[] = [];
+  const applied: {
+    workspaceId: string;
+    statuses: { wamid: string; status: string; code: string | null }[];
+  }[] = [];
 
   const history = {
     import: async (_account: unknown, threads: HistoryThread[]) => {
@@ -118,6 +123,11 @@ function fake(row: Record<string, unknown> = account) {
         classified.push(args);
       },
     } as unknown as LeadIntake,
+    {
+      applyStatuses: async (workspaceId: string, statuses: unknown[]) => {
+        applied.push({ workspaceId, statuses: statuses as never });
+      },
+    } as unknown as LeadAlerts,
     history,
     { begin: async () => undefined } as unknown as CoexistenceStarter,
   );
@@ -132,6 +142,7 @@ function fake(row: Record<string, unknown> = account) {
     queued,
     classified,
     accountUpdates,
+    applied,
   };
 }
 
@@ -309,4 +320,39 @@ test("a delivery for a disconnected number is ignored, not stored", async () => 
   assert.equal(imported.length, 0);
   assert.equal(stored.length, 0);
   assert.equal(accountUpdates.length, 0);
+});
+
+test("a delivery receipt reaches the lead alerts, with its workspace and its code", async () => {
+  const { webhook, applied } = fake();
+
+  // The receipt for a template the CRM sent to an employee: nothing in the
+  // inbox will ever match this wamid, so this call is the only way the alert
+  // row learns that Meta refused it.
+  await webhook.delivery(
+    ...signed(
+      delivery("messages", {
+        messaging_product: "whatsapp",
+        metadata: { phone_number_id: "pn-1" },
+        statuses: [
+          {
+            id: "wamid.ALERT",
+            status: "failed",
+            timestamp: "1739212624",
+            recipient_id: "919000000002",
+            errors: [
+              { code: 131042, title: "Business eligibility payment issue" },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+
+  assert.equal(applied.length, 1);
+  assert.equal(applied[0].workspaceId, "ws-1");
+  assert.equal(applied[0].statuses.length, 1);
+  assert.equal(applied[0].statuses[0].wamid, "wamid.ALERT");
+  assert.equal(applied[0].statuses[0].status, "failed");
+  // The sentence says what happened; the code is what names the fix.
+  assert.equal(applied[0].statuses[0].code, "131042");
 });

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import type { SecretBox } from "../common/crypto/secret-box";
 import type { InboxGraph } from "../inbox/inbox.graph";
 import type { PrismaService } from "../prisma/prisma.service";
+import { MetaRequestError, MetaShapeError } from "../whatsapp/meta-graph";
 import type { RoutingPlan } from "./crm.settings";
 import {
   ALERT_COOLDOWN_MS,
@@ -92,6 +93,10 @@ function build(
     existing?: { kind: string; ageMs?: number }[];
     approved?: boolean;
     refuse?: boolean;
+    /** The exact failure Meta replied with, for the error paths below. */
+    refuseWith?: Error;
+    /** The thread lives in another workspace, so the scoped read finds none. */
+    outsideScope?: boolean;
     /** What Meta approved it in; `en_US` is the common real value. */
     language?: string;
     /**
@@ -111,14 +116,22 @@ function build(
   const inserted: Record<string, unknown>[] = [];
   const alertQueries: { kind?: string; createdAt?: { gt: Date } }[] = [];
   const messageQueries: Record<string, unknown>[] = [];
+  const conversationQueries: Record<string, unknown>[] = [];
+  const rosterQueries: Record<string, unknown>[] = [];
 
   const prisma = {
     conversation: {
-      findUnique: async () => ({
-        accountId: "acct-1",
-        assignedToUserId: options.assigned ?? null,
-        contact: { profileName: "Dosa", waId: "919900000000" },
-      }),
+      findUnique: async (args: { where: Record<string, unknown> }) => {
+        conversationQueries.push(args.where);
+
+        if (options.outsideScope) return null;
+
+        return {
+          accountId: "acct-1",
+          assignedToUserId: options.assigned ?? null,
+          contact: { profileName: "Dosa", waId: "919900000000" },
+        };
+      },
     },
     message: {
       findFirst: async (args: { where: Record<string, unknown> }) => {
@@ -180,14 +193,17 @@ function build(
 
         return { personalWhatsApp: null, user: { fullName: "No Number" } };
       },
-      findMany: async () =>
-        (options.roster ?? [
+      findMany: async (args: { where: Record<string, unknown> }) => {
+        rosterQueries.push(args.where);
+
+        return (options.roster ?? [
           { userId: "user-2", personalWhatsApp: "919000000002", fullName: "Rekha Menon" },
         ]).map((row) => ({
           userId: row.userId,
           personalWhatsApp: row.personalWhatsApp,
           user: { fullName: row.fullName },
-        })),
+        }));
+      },
     },
     messageTemplate: {
       findMany: async () =>
@@ -204,6 +220,7 @@ function build(
 
   const graph = {
     sendTemplate: async (input: Record<string, unknown>) => {
+      if (options.refuseWith) throw options.refuseWith;
       if (options.refuse) throw new Error("Template not found");
       sent.push(input);
       return "wamid.1";
@@ -212,7 +229,15 @@ function build(
 
   const box = { open: (value: string) => `open:${value}` } as unknown as SecretBox;
 
-  return { alerts: new LeadAlerts(prisma, graph, box), sent, inserted, alertQueries, messageQueries };
+  return {
+    alerts: new LeadAlerts(prisma, graph, box),
+    sent,
+    inserted,
+    alertQueries,
+    messageQueries,
+    conversationQueries,
+    rosterQueries,
+  };
 }
 
 test("a price question goes to the assignee's own number, from the business number", async () => {
@@ -242,7 +267,12 @@ test("a price question goes to the assignee's own number, from the business numb
   const params = message.components[0].parameters.map((row) => row.text);
   assert.deepEqual(params, ["Rekha", "Dosa", "919900000000", "what is the price of R50-M?"]);
 
-  assert.equal(inserted[0].status, "SENT");
+  // Accepted, not delivered: the row says PENDING and carries the only key a
+  // receipt can ever be matched on.
+  assert.equal(inserted[0].status, "PENDING");
+  assert.equal(inserted[0].wamid, "wamid.1");
+  // The clock starts when Meta confirms, not when we asked.
+  assert.equal(inserted[0].sentAt, undefined);
   assert.equal(inserted[0].recipientPhone, "919000000002");
 });
 
@@ -391,7 +421,8 @@ test("a handoff reaches the assignee although the words ask nothing", async () =
 
   assert.equal(inserted.length, 1);
   assert.equal(inserted[0].kind, "handoff");
-  assert.equal(inserted[0].status, "SENT");
+  assert.equal(inserted[0].status, "PENDING");
+  assert.equal(inserted[0].wamid, "wamid.1");
   assert.equal(inserted[0].recipientPhone, "919000000002");
 });
 
@@ -559,6 +590,116 @@ test("a handoff to a number with no country code sends nothing and says so", asy
   });
 
   const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  assert.equal(told, false);
+  assert.equal(sent.length, 0);
+  assert.equal(inserted.length, 0);
+});
+
+/* ------------------------------------------------------------------ */
+/* What Meta refused, and how it is written down                       */
+/* ------------------------------------------------------------------ */
+
+test("a 200 with no wamid is a failure, not a delivery", async () => {
+  // `wamidOf` throws exactly this when Meta answers without an id, so the
+  // fixture throws what the client would. A row claiming success here would
+  // have no key for any receipt and no evidence it was ever accepted.
+  const { alerts, sent, inserted } = build({
+    assigned: "user-2",
+    refuseWith: new MetaShapeError("Meta accepted the message but returned no id."),
+  });
+
+  const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  assert.equal(told, false);
+  assert.equal(sent.length, 0);
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].status, "FAILED");
+  assert.match(String(inserted[0].error), /returned no id/);
+  // No id was issued, so there is nothing to record and no code to name.
+  assert.equal(inserted[0].wamid, undefined);
+  assert.equal(inserted[0].errorCode, null);
+});
+
+test("a wrong number of parameters is recorded with Meta's own code", async () => {
+  const { alerts, inserted } = build({
+    assigned: "user-2",
+    refuseWith: new MetaRequestError(400, {
+      message:
+        "(#132000) Number of parameters does not match the expected number of params",
+      code: 132000,
+    }),
+  });
+
+  await alerts.consider("ws-1", "c-1", "what is the price?", plan());
+
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].status, "FAILED");
+  assert.equal(inserted[0].errorCode, "132000");
+  assert.match(String(inserted[0].error), /parameters/);
+  // Nothing was accepted, so nothing is pending a receipt either.
+  assert.equal(inserted[0].wamid, undefined);
+});
+
+test("a template name Meta does not have is recorded with its code", async () => {
+  const { alerts, inserted } = build({
+    assigned: "user-2",
+    refuseWith: new MetaRequestError(400, {
+      message: "(#132001) Template name does not exist in the translation",
+      code: 132001,
+    }),
+  });
+
+  await alerts.consider("ws-1", "c-1", "send the details", plan());
+
+  assert.equal(inserted[0].status, "FAILED");
+  assert.equal(inserted[0].errorCode, "132001");
+});
+
+test("a language the template is not approved in is recorded with its code", async () => {
+  const { alerts, inserted } = build({
+    assigned: "user-2",
+    refuseWith: new MetaRequestError(400, {
+      message: "(#132001) Template name does not exist in the translation",
+      error_data: { messaging_product: "whatsapp", details: "No approved translation in te" },
+      code: 132001,
+    }),
+  });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan({ alertTemplateLanguage: "te" }));
+
+  assert.equal(inserted[0].status, "FAILED");
+  assert.equal(inserted[0].templateLanguage, "en");
+});
+
+/* ------------------------------------------------------------------ */
+/* Tenant scope                                                        */
+/* ------------------------------------------------------------------ */
+
+test("the thread is read with its tenant in the where clause", async () => {
+  const { alerts, conversationQueries } = build({ assigned: "user-2" });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
+  // Ids come from rows the store already scoped, but a lookup that names the
+  // tenant cannot be talked into another workspace by a malformed id.
+  assert.deepEqual(conversationQueries[0], { id: "c-1", workspaceId: "ws-1" });
+});
+
+test("the rotation is read inside the tenant", async () => {
+  const { alerts, rosterQueries } = build();
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
+  assert.equal(rosterQueries[0].workspaceId, "ws-1");
+  // Leads belong to employees, so the owner role is excluded from the pool.
+  assert.deepEqual(rosterQueries[0].role, { not: "OWNER" });
+});
+
+test("a thread from another workspace sends nothing at all", async () => {
+  const { alerts, sent, inserted } = build({ outsideScope: true });
+
+  const told = await alerts.escalate("ws-1", "c-foreign", plan());
 
   assert.equal(told, false);
   assert.equal(sent.length, 0);

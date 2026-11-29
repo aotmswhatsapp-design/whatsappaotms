@@ -6,6 +6,7 @@ import type { Prisma } from "@prisma/client";
 
 import { ReplyIntake } from "../agents/reply.intake";
 import { SecretBox } from "../common/crypto/secret-box";
+import { LeadAlerts } from "../crm/lead.alerts";
 import { LeadIntake } from "../crm/lead.intake";
 import { HistoryStore } from "../inbox/history.store";
 import { parseDelivery } from "../inbox/inbox.payload";
@@ -101,6 +102,7 @@ export class WhatsAppWebhookService {
     private readonly store: InboxStore,
     private readonly intake: ReplyIntake,
     private readonly leads: LeadIntake,
+    private readonly alerts: LeadAlerts,
     private readonly history: HistoryStore,
     private readonly coexistence: CoexistenceStarter,
   ) {}
@@ -358,6 +360,14 @@ export class WhatsAppWebhookService {
       };
 
       await this.applySync(target, sync);
+
+      // The receipts the store applies to `messages`, applied to the alerts the
+      // CRM sent: a lead alert is not a message row, so nothing else would ever
+      // match its wamid and a refused alert would stay `SENT` for good.
+      await this.alerts.applyStatuses(
+        account.workspaceId,
+        changes.flatMap((change) => change.statuses),
+      );
 
       if (receivedMessage) {
         const stored = await this.store.record(target, changes);

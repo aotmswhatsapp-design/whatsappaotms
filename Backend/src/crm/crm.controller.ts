@@ -16,9 +16,11 @@ import { CurrentUser } from "../auth/current-user.decorator";
 import { SupabaseAuthGuard } from "../auth/supabase-auth.guard";
 import { RequiresModule, Roles } from "../workspaces/workspace-roles.decorator";
 import { WorkspaceRolesGuard } from "../workspaces/workspace-roles.guard";
+import { WorkspacesService } from "../workspaces/workspaces.service";
 import { CrmSettingsDto, INTEREST_VALUES, ListTasksDto, SetInterestDto, UpdateTaskDto, type InterestValue } from "./crm.dto";
 import { CrmService } from "./crm.service";
 import { CrmSettingsService } from "./crm.settings";
+import { LeadAlerts } from "./lead.alerts";
 import { TasksService } from "./tasks.service";
 
 /**
@@ -35,6 +37,8 @@ export class CrmController {
     private readonly settings: CrmSettingsService,
     private readonly tasks: TasksService,
     private readonly crm: CrmService,
+    private readonly alerts: LeadAlerts,
+    private readonly workspaces: WorkspacesService,
   ) {}
 
   /** GET /api/v1/crm/pipeline — the board, grouped by derived stage. */
@@ -109,6 +113,22 @@ export class CrmController {
   @Roles("OWNER")
   readSettings(@CurrentUser() claims: AuthClaims) {
     return this.settings.read(claims);
+  }
+
+  /**
+   * GET /api/v1/crm/lead-alerts — the last alert sends and what became of them.
+   *
+   * The log behind the routing switches: a template Meta accepted and then
+   * refused reads exactly like one that arrived unless somebody records the
+   * receipt, and an owner who cannot see `FAILED` will keep switching it on.
+   */
+  @Get("lead-alerts")
+  @RequiresModule("crm")
+  @Roles("MANAGER")
+  async leadAlerts(@CurrentUser() claims: AuthClaims) {
+    const { workspaceId } = await this.workspaces.primaryFor(claims);
+
+    return { alerts: await this.alerts.recent(workspaceId) };
   }
 
   /** PUT /api/v1/crm/settings — designation, the two switches, due hours. */

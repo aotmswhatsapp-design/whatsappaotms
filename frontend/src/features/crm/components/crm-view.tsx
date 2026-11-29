@@ -19,6 +19,7 @@ import {
   type PipelineView,
   type LeadInterest,
 } from "../api";
+import { AlertDeliveryLog } from "./alert-delivery-log";
 import { PipelineBoard } from "./pipeline-board";
 import { RoutingSettings } from "./routing-settings";
 import { TaskList } from "./task-list";
@@ -341,6 +342,14 @@ export function CrmView() {
           ) : settingsError ? null : (
             <Skeleton />
           )}
+
+          {/* Independent of the settings read above: a delivery failure must
+              stay visible even when the card that configures it cannot load. */}
+          {active === "routing" ? (
+            <div className="mt-4">
+              <AlertDeliveryLog />
+            </div>
+          ) : null}
         </section>
       ) : null}
     </div>

@@ -6,6 +6,7 @@ import type { ConfigService } from "@nestjs/config";
 
 import type { ReplyIntake } from "../agents/reply.intake";
 import type { SecretBox } from "../common/crypto/secret-box";
+import type { LeadAlerts } from "../crm/lead.alerts";
 import type { LeadIntake } from "../crm/lead.intake";
 import type { HistoryStore } from "../inbox/history.store";
 import type { InboxStore } from "../inbox/inbox.store";
@@ -80,6 +81,7 @@ function fake() {
     { record: async () => [] } as unknown as InboxStore,
     { enqueue: async () => undefined } as unknown as ReplyIntake,
     { consider: async () => undefined } as unknown as LeadIntake,
+    { applyStatuses: async () => undefined } as unknown as LeadAlerts,
     {
       import: async () => ({ written: 0, skipped: 0 }),
       attachMedia: async () => undefined,

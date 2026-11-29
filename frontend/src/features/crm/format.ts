@@ -13,3 +13,18 @@ export function shortDate(iso: string | null): string {
     month: "short",
   }).format(new Date(iso));
 }
+
+/**
+ * The date and the time of day. A delivery receipt is only evidence with its
+ * hour, because the question it settles is "when", not "whether this month".
+ */
+export function shortStamp(iso: string | null): string {
+  if (!iso) return "no time";
+
+  return new Intl.DateTimeFormat(undefined, {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(new Date(iso));
+}

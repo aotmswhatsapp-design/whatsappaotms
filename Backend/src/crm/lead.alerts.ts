@@ -3,7 +3,10 @@ import { Injectable, Logger } from "@nestjs/common";
 import { SecretBox } from "../common/crypto/secret-box";
 import { isDialable } from "../common/phone";
 import { InboxGraph } from "../inbox/inbox.graph";
+import type { ParsedStatus } from "../inbox/inbox.payload";
+import { statusAdvances, statusFor } from "../inbox/inbox.status";
 import { PrismaService } from "../prisma/prisma.service";
+import { MetaRequestError } from "../whatsapp/meta-graph";
 import type { RoutingPlan } from "./crm.settings";
 
 /**
@@ -141,6 +144,16 @@ function reachable(row: MemberRow): Recipient | null {
 function reasonOf(error: unknown): string {
   return error instanceof Error ? error.message : "unknown failure";
 }
+
+/** Meta's numeric code, for a refusal that named one. */
+function codeOf(error: unknown): string | null {
+  return error instanceof MetaRequestError && error.code !== undefined
+    ? String(error.code)
+    : null;
+}
+
+/** How many alerts the delivery log reads at once. */
+const RECENT_LIMIT = 20;
 
 /**
  * Tells a person, on their own WhatsApp, that a customer is asking about money
@@ -386,7 +399,10 @@ export class LeadAlerts {
     };
 
     try {
-      await this.graph.sendTemplate({
+      // Accepted is not delivered, and the wamid is the only thing a delivery
+      // receipt will ever name this send by. Capturing it is what lets the row
+      // below stop claiming success the moment Meta says otherwise.
+      const wamid = await this.graph.sendTemplate({
         version: account.graphVersion,
         token: this.box.open(account.accessTokenCipher),
         phoneNumberId: account.phoneNumberId,
@@ -395,12 +411,32 @@ export class LeadAlerts {
         language,
         components,
       });
+
+      // `PENDING`, not `SENT`: Meta has accepted the message and confirmed
+      // nothing. The status webhook — matched on the wamid — is what may turn
+      // this into SENT, DELIVERED, READ or FAILED.
+      await this.prisma.leadAlert
+        .create({ data: { ...row, status: "PENDING", wamid } })
+        .catch((error: unknown) => {
+          // Without this row the receipt for this send has nowhere to land, so
+          // losing it is worth a line in the log rather than a silent gap.
+          this.logger.error(
+            `Meta accepted the lead alert for conversation ${conversationId} but it could not be recorded: ${reasonOf(error)}`,
+          );
+        });
     } catch (error) {
       // Recorded rather than thrown: the row is the only place a refusal will
       // be read, and it also holds the cooldown so a rejected template cannot
       // become one Graph call per customer message.
       await this.prisma.leadAlert
-        .create({ data: { ...row, status: "FAILED", error: reasonOf(error) } })
+        .create({
+          data: {
+            ...row,
+            status: "FAILED",
+            errorCode: codeOf(error),
+            error: reasonOf(error),
+          },
+        })
         .catch(() => undefined);
 
       this.logger.error(
@@ -409,11 +445,127 @@ export class LeadAlerts {
       return false;
     }
 
-    await this.prisma.leadAlert
-      .create({ data: { ...row, status: "SENT" } })
-      .catch(() => undefined);
-
     return true;
+  }
+
+  /**
+   * Meta's word on a template this class sent.
+   *
+   * The inbox store applies the same receipts, but a lead alert is not a
+   * `messages` row — it is addressed to an employee and written here. Without
+   * this, a send Meta refused stayed `SENT` for good, which is exactly how a
+   * payment refusal went unnoticed while every customer was told the team had
+   * been asked.
+   *
+   * Never throws: this runs inside a delivery webhook, and a receipt is not
+   * worth a 500 that Meta would only retry.
+   */
+  async applyStatuses(
+    workspaceId: string,
+    statuses: ParsedStatus[],
+  ): Promise<void> {
+    for (const status of statuses) {
+      try {
+        await this.applyStatus(workspaceId, status);
+      } catch (error) {
+        this.logger.error(
+          `Could not record a delivery status for workspace ${workspaceId}: ${reasonOf(error)}`,
+        );
+      }
+    }
+  }
+
+  /**
+   * The last few alerts this workspace sent, newest first.
+   *
+   * Read by the CRM's delivery log, which exists because a send Meta accepted
+   * and then refused looked exactly like one that arrived. `trackable` says
+   * whether the row ever stored a wamid: a row without one predates this and
+   * its status is a claim, not a receipt.
+   */
+  async recent(workspaceId: string, take = RECENT_LIMIT) {
+    const rows = await this.prisma.leadAlert.findMany({
+      where: { workspaceId },
+      orderBy: { createdAt: "desc" },
+      take: Math.min(Math.max(take, 1), 50),
+      select: {
+        id: true,
+        kind: true,
+        status: true,
+        recipientPhone: true,
+        templateName: true,
+        templateLanguage: true,
+        wamid: true,
+        errorCode: true,
+        error: true,
+        createdAt: true,
+        sentAt: true,
+        deliveredAt: true,
+        readAt: true,
+        recipient: { select: { fullName: true } },
+        conversation: {
+          select: { contact: { select: { profileName: true, waId: true } } },
+        },
+      },
+    });
+
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      status: row.status,
+      recipientPhone: row.recipientPhone,
+      recipientName: row.recipient?.fullName ?? null,
+      customerName: row.conversation?.contact?.profileName ?? null,
+      customerWaId: row.conversation?.contact?.waId ?? null,
+      templateName: row.templateName,
+      templateLanguage: row.templateLanguage,
+      trackable: row.wamid !== null,
+      errorCode: row.errorCode,
+      error: row.error,
+      createdAt: row.createdAt,
+      sentAt: row.sentAt,
+      deliveredAt: row.deliveredAt,
+      readAt: row.readAt,
+    }));
+  }
+
+  /** One receipt, applied only to the row it names and only forwards. */
+  private async applyStatus(
+    workspaceId: string,
+    status: ParsedStatus,
+  ): Promise<void> {
+    const row = await this.prisma.leadAlert.findUnique({
+      where: { wamid: status.wamid },
+      select: { id: true, workspaceId: true, status: true, deliveredAt: true },
+    });
+
+    // The tenant check is what keeps one workspace's receipt from editing
+    // another's row: the wamid is Meta's id, and this is the only place a
+    // stored one is trusted to name a row.
+    if (!row || row.workspaceId !== workspaceId) return;
+    if (!statusAdvances(row.status, status.status)) return;
+
+    const now = new Date();
+
+    await this.prisma.leadAlert.update({
+      where: { id: row.id },
+      data:
+        status.status === "failed"
+          ? {
+              status: "FAILED",
+              error: status.error ?? "Meta rejected this message.",
+              errorCode: status.code,
+            }
+          : {
+              status: statusFor(status.status),
+              ...(status.status === "sent" ? { sentAt: now } : {}),
+              ...(status.status === "delivered" ? { deliveredAt: now } : {}),
+              // A "read" implies "delivered": Meta may skip the middle event.
+              ...(status.status === "read"
+                ? { readAt: now, deliveredAt: row.deliveredAt ?? now }
+                : {}),
+            },
+    });
   }
 
   /**

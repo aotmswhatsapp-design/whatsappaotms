@@ -14,6 +14,14 @@ export { ApiError } from "@/lib/api/http";
 export type LeadInterest = "UNKNOWN" | "INTERESTED" | "NOT_INTERESTED";
 export type FollowUpStatus = "OPEN" | "DONE" | "CANCELLED";
 export type BoardColumn = "NEW" | "INTERESTED" | "FOLLOW_UP" | "NOT_INTERESTED";
+export type AlertKind = "price" | "details" | "handoff";
+
+/**
+ * `PENDING` means Meta accepted the message and no receipt has arrived yet; it
+ * is not a delivery. Only `DELIVERED` and `READ` are receipts, and `FAILED`
+ * carries the code and sentence Meta refused it with.
+ */
+export type AlertStatus = "PENDING" | "SENT" | "DELIVERED" | "READ" | "FAILED";
 
 /** The order the stage pickers offer, and the filter menu in Task 12. */
 export const INTEREST_VALUES: readonly LeadInterest[] = [
@@ -141,6 +149,41 @@ export function taskWhatsApp(id: string): Promise<{ url: string; text: string }>
     `/v1/crm/tasks/${encodeURIComponent(id)}/wa-link`,
     { method: "POST" },
   );
+}
+
+/** One alert the CRM sent to an employee, with whatever Meta has confirmed. */
+export interface AlertDelivery {
+  id: string;
+  kind: AlertKind;
+  status: AlertStatus;
+  /** The number Meta was asked to deliver to, as stored (digits only). */
+  recipientPhone: string;
+  recipientName: string | null;
+  customerName: string | null;
+  customerWaId: string | null;
+  templateName: string;
+  templateLanguage: string;
+  /**
+   * False when the row predates `wamid` tracking: no receipt can ever name it,
+   * so its delivery is unknown rather than confirmed.
+   */
+  trackable: boolean;
+  errorCode: string | null;
+  error: string | null;
+  createdAt: string;
+  sentAt: string | null;
+  deliveredAt: string | null;
+  readAt: string | null;
+}
+
+/**
+ * The last alerts, newest first. Statuses arrive asynchronously from Meta's
+ * webhook, so this is a snapshot, not a subscription.
+ */
+export function fetchLeadAlerts(): Promise<{ alerts: AlertDelivery[] }> {
+  return request<{ alerts: AlertDelivery[] }>("/v1/crm/lead-alerts", {
+    method: "GET",
+  });
 }
 
 export function fetchCrmSettings(): Promise<CrmSettings> {
