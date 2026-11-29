@@ -5,6 +5,7 @@ import { isDialable } from "../common/phone";
 import { InboxGraph } from "../inbox/inbox.graph";
 import type { ParsedStatus } from "../inbox/inbox.payload";
 import { statusAdvances, statusFor } from "../inbox/inbox.status";
+import { windowOpen } from "../inbox/inbox.view";
 import { PrismaService } from "../prisma/prisma.service";
 import { MetaRequestError } from "../whatsapp/meta-graph";
 import type { RoutingPlan } from "./crm.settings";
@@ -90,6 +91,16 @@ export type QuestionKind = "price" | "details";
 export type AlertKind = QuestionKind | "handoff";
 
 /**
+ * How an alert travelled, and therefore what it was allowed to say.
+ *
+ * `TEXT` is free-form: legal only inside the 24-hour window that the employee
+ * opened by writing to the business number first, and unbilled. `TEMPLATE` is
+ * Meta-approved wording — the only message a business may start outside that
+ * window, and the one Meta charges for.
+ */
+export type AlertChannel = "TEMPLATE" | "TEXT";
+
+/**
  * Which question a message asks about, or null.
  *
  * Price wins over details when a message asks both ("price and details"), which
@@ -106,10 +117,53 @@ export function questionKind(text: string): QuestionKind | null {
   return null;
 }
 
+/**
+ * The text an employee receives inside an open window.
+ *
+ * A template can carry the same facts, but only in the order and bracket the
+ * approved wording dictates; a text can lay them out so the number is a phone
+ * number to tap and the question reads as the customer wrote it. That is the
+ * point of this path, and the `+` is deliberate: WhatsApp makes a leading-plus
+ * number dialable.
+ */
+export function alertMessage(input: {
+  recipient: string;
+  designation: string | null;
+  customer: string;
+  customerWaId: string;
+  question: string;
+}): string {
+  const role = input.designation?.trim()
+    ? `${input.recipient} (${input.designation.trim()})`
+    : input.recipient;
+
+  return [
+    `New lead for ${role}`,
+    "",
+    `Customer: ${input.customer}`,
+    `Phone: +${input.customerWaId}`,
+    `Asked: ${input.question.trim().slice(0, MAX_QUESTION_CHARS)}`,
+    "",
+    `Assigned to: ${input.recipient}`,
+  ].join("\n");
+}
+
 interface Recipient {
   userId: string;
   phone: string;
   firstName: string;
+}
+
+/** What every `lead_alerts` row must say, whichever channel carried it. */
+interface AlertRow {
+  workspaceId: string;
+  conversationId: string;
+  recipientUserId: string;
+  recipientPhone: string;
+  kind: AlertKind;
+  channel: AlertChannel;
+  templateName: string | null;
+  templateLanguage: string | null;
 }
 
 /** The parts of a member an alert needs: enough to address and to greet them. */
@@ -169,10 +223,15 @@ const RECENT_LIMIT = 20;
  *   workspace's WABA can send through the Cloud API, so a template goes out
  *   from that number to the employee's personal one. Nothing is sent from the
  *   employee's phone.
- * - **A template, not a text.** The employee has not messaged the business, so
- *   no 24-hour window is open; a template is the one message WhatsApp lets a
- *   business start with. It has to exist, be approved, and carry exactly
- *   `ALERT_TEMPLATE_VARIABLES` variables.
+ * - **A text when the window is open, a template when it is not.** An employee
+ *   who has written to this business number from the same phone has opened the
+ *   24-hour window for it, and inside that window a plain text carries the lead
+ *   details with no approved wording and no per-message charge — the only route
+ *   that still works while Meta withholds billable messages (131042). Outside
+ *   it nothing but an approved template may be started, so that path remains.
+ *   A text Meta refuses (131047: the window closed between the read and the
+ *   send) falls straight back to the template, and the row records which of the
+ *   two went so the log never presents one as the other.
  * - **Never throws.** Called beside the classifier for a message that is
  *   already stored; a Meta refusal or a missing template must not make the
  *   webhook fail, and must not stop the other messages in the same delivery.
@@ -335,6 +394,90 @@ export class LeadAlerts {
     // alert rather than a failed send in the log.
     if (!recipient) return false;
 
+    // An employee who writes to the business number is a customer of it, and
+    // production has exactly that case: the Sales member's own thread asks
+    // prices. Alerting somebody about their own question is noise — the log
+    // would read "New lead for Jayaveer — Customer: Jayaveer" — and the answer
+    // is already in front of them.
+    if (recipient.phone === conversation.contact.waId) return false;
+
+    const account = await this.prisma.whatsAppAccount.findFirst({
+      where: { id: conversation.accountId, status: { not: "DISCONNECTED" } },
+      select: {
+        phoneNumberId: true,
+        graphVersion: true,
+        accessTokenCipher: true,
+      },
+    });
+
+    // A disconnected number has had its credentials erased; there is nothing to
+    // send with, so neither channel is worth pricing the window for. The inbox
+    // already tells the owner to reconnect it.
+    if (!account?.accessTokenCipher) return false;
+
+    const contact = conversation.contact;
+    const customer = contact.profileName?.trim() || contact.waId;
+    const question = text.trim().slice(0, MAX_QUESTION_CHARS);
+    const token = this.box.open(account.accessTokenCipher);
+
+    const base = {
+      workspaceId,
+      conversationId,
+      recipientUserId: recipient.userId,
+      recipientPhone: recipient.phone,
+      kind,
+    };
+
+    // The window is the employee's, not the customer's: it belongs to whichever
+    // thread holds the number being dialled. `null` means nobody on that phone
+    // has written to this business number, which is the case the template is
+    // for and by far the common one.
+    const lastInboundAt = await this.employeeWindow(
+      workspaceId,
+      conversation.accountId,
+      recipient.phone,
+    );
+
+    let textFailure: unknown = null;
+
+    if (windowOpen(lastInboundAt)) {
+      try {
+        // No `contextWamid`: there is no customer message to quote, and a
+        // context naming another thread would be refused.
+        const wamid = await this.graph.sendText({
+          version: account.graphVersion,
+          token,
+          phoneNumberId: account.phoneNumberId,
+          to: recipient.phone,
+          body: alertMessage({
+            recipient: recipient.firstName,
+            designation: plan.designation,
+            customer,
+            customerWaId: contact.waId,
+            question,
+          }),
+          contextWamid: null,
+        });
+
+        await this.accepted(
+          { ...base, channel: "TEXT", templateName: null, templateLanguage: null },
+          wamid,
+        );
+
+        return true;
+      } catch (error) {
+        // 131047 means the window closed between the read and the send, but a
+        // refusal of any kind earns the template's chance: a template is the
+        // one message that needs no window, so it is the fallback for all of
+        // them. The refusal is kept only if the template is refused too.
+        textFailure = error;
+
+        this.logger.warn(
+          `The free-form lead alert for conversation ${conversationId} was refused (${reasonOf(error)}); falling back to the template.`,
+        );
+      }
+    }
+
     const name = plan.alertTemplateName as string;
 
     // Meta is authoritative for what may be sent. A name that was never synced,
@@ -354,27 +497,24 @@ export class LeadAlerts {
       null;
 
     if (!language) {
+      // With no template to fall back on, the refusal that ended the text is
+      // the whole story and the only thing worth recording. It is also what
+      // holds the cooldown, so a refused window does not turn into one Graph
+      // call per customer message.
+      if (textFailure) {
+        await this.failed(
+          { ...base, channel: "TEXT", templateName: null, templateLanguage: null },
+          { code: codeOf(textFailure), message: reasonOf(textFailure) },
+        );
+
+        return false;
+      }
+
       this.logger.warn(
         `No approved template "${name}" in workspace ${workspaceId}; the alert was not sent.`,
       );
       return false;
     }
-
-    const account = await this.prisma.whatsAppAccount.findFirst({
-      where: { id: conversation.accountId, status: { not: "DISCONNECTED" } },
-      select: {
-        phoneNumberId: true,
-        graphVersion: true,
-        accessTokenCipher: true,
-      },
-    });
-
-    // A disconnected number has had its credentials erased; there is nothing to
-    // send with. The inbox already tells the owner to reconnect it.
-    if (!account?.accessTokenCipher) return false;
-
-    const contact = conversation.contact;
-    const customer = contact.profileName?.trim() || contact.waId;
 
     const components = [
       {
@@ -383,17 +523,14 @@ export class LeadAlerts {
           { type: "text", text: recipient.firstName },
           { type: "text", text: customer },
           { type: "text", text: contact.waId },
-          { type: "text", text: text.trim().slice(0, MAX_QUESTION_CHARS) },
+          { type: "text", text: question },
         ],
       },
     ];
 
-    const row = {
-      workspaceId,
-      conversationId,
-      recipientUserId: recipient.userId,
-      recipientPhone: recipient.phone,
-      kind,
+    const templateRow = {
+      ...base,
+      channel: "TEMPLATE" as const,
       templateName: name,
       templateLanguage: language,
     };
@@ -404,7 +541,7 @@ export class LeadAlerts {
       // below stop claiming success the moment Meta says otherwise.
       const wamid = await this.graph.sendTemplate({
         version: account.graphVersion,
-        token: this.box.open(account.accessTokenCipher),
+        token,
         phoneNumberId: account.phoneNumberId,
         to: recipient.phone,
         name,
@@ -412,40 +549,88 @@ export class LeadAlerts {
         components,
       });
 
-      // `PENDING`, not `SENT`: Meta has accepted the message and confirmed
-      // nothing. The status webhook — matched on the wamid — is what may turn
-      // this into SENT, DELIVERED, READ or FAILED.
-      await this.prisma.leadAlert
-        .create({ data: { ...row, status: "PENDING", wamid } })
-        .catch((error: unknown) => {
-          // Without this row the receipt for this send has nowhere to land, so
-          // losing it is worth a line in the log rather than a silent gap.
-          this.logger.error(
-            `Meta accepted the lead alert for conversation ${conversationId} but it could not be recorded: ${reasonOf(error)}`,
-          );
-        });
+      await this.accepted(templateRow, wamid);
     } catch (error) {
-      // Recorded rather than thrown: the row is the only place a refusal will
-      // be read, and it also holds the cooldown so a rejected template cannot
-      // become one Graph call per customer message.
-      await this.prisma.leadAlert
-        .create({
-          data: {
-            ...row,
-            status: "FAILED",
-            errorCode: codeOf(error),
-            error: reasonOf(error),
-          },
-        })
-        .catch(() => undefined);
+      await this.failed(templateRow, {
+        // The template's own code is the one that says which fix applies; the
+        // text's is kept in the sentence when both attempts were refused.
+        code: codeOf(error) ?? codeOf(textFailure),
+        message: textFailure
+          ? `text failed (${reasonOf(textFailure)}); template failed (${reasonOf(error)})`
+          : reasonOf(error),
+      });
 
-      this.logger.error(
-        `Meta refused the lead alert for conversation ${conversationId}: ${reasonOf(error)}`,
-      );
       return false;
     }
 
     return true;
+  }
+
+  /**
+   * When the employee last wrote to this business number, or null.
+   *
+   * Scoped to the account as well as the workspace, and to the phone being
+   * dialled. A window belongs to a (business number, customer number) pair: the
+   * same person may hold a thread with another business number and that inbound
+   * opens nothing here, while a window on a different phone is not the window
+   * Meta will honour for this send. Either mistake would be a 131047, so both
+   * are excluded rather than discovered afterwards.
+   */
+  private async employeeWindow(
+    workspaceId: string,
+    accountId: string,
+    phone: string,
+  ): Promise<Date | null> {
+    // One thread per account and contact, which is the unique index's promise.
+    const thread = await this.prisma.conversation.findFirst({
+      where: { workspaceId, accountId, contact: { waId: phone } },
+      select: { lastInboundAt: true },
+    });
+
+    return thread?.lastInboundAt ?? null;
+  }
+
+  /**
+   * The row a send Meta accepted leaves behind: `PENDING`, carrying the only
+   * key a receipt can ever be matched on.
+   */
+  private async accepted(row: AlertRow, wamid: string): Promise<void> {
+    await this.prisma.leadAlert
+      .create({ data: { ...row, status: "PENDING", wamid } })
+      .catch((error: unknown) => {
+        // Without this row the receipt for this send has nowhere to land, so
+        // losing it is worth a line in the log rather than a silent gap.
+        this.logger.error(
+          `Meta accepted the lead alert for conversation ${row.conversationId} but it could not be recorded: ${reasonOf(error)}`,
+        );
+      });
+  }
+
+  /**
+   * The row a refusal leaves behind.
+   *
+   * Recorded rather than thrown: the row is the only place a refusal will be
+   * read, and it also holds the cooldown so a refused alert cannot become one
+   * Graph call per customer message.
+   */
+  private async failed(
+    row: AlertRow,
+    failure: { code: string | null; message: string },
+  ): Promise<void> {
+    await this.prisma.leadAlert
+      .create({
+        data: {
+          ...row,
+          status: "FAILED",
+          errorCode: failure.code,
+          error: failure.message,
+        },
+      })
+      .catch(() => undefined);
+
+    this.logger.error(
+      `Meta refused the lead alert for conversation ${row.conversationId}: ${failure.message}`,
+    );
   }
 
   /**
@@ -491,6 +676,7 @@ export class LeadAlerts {
       select: {
         id: true,
         kind: true,
+        channel: true,
         status: true,
         recipientPhone: true,
         templateName: true,
@@ -512,6 +698,7 @@ export class LeadAlerts {
     return rows.map((row) => ({
       id: row.id,
       kind: row.kind,
+      channel: row.channel,
       status: row.status,
       recipientPhone: row.recipientPhone,
       recipientName: row.recipient?.fullName ?? null,

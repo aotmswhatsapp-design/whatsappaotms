@@ -10,6 +10,7 @@ import {
   ALERT_COOLDOWN_MS,
   HANDOFF_COOLDOWN_MS,
   LeadAlerts,
+  alertMessage,
   questionKind,
 } from "./lead.alerts";
 
@@ -110,14 +111,25 @@ function build(
     ownerNumber?: string | null;
     /** The assignee's stored number. The live failure was `7995232673`. */
     assigneeNumber?: string | null;
+    /** When the employee last wrote to this business number, if ever. */
+    employeeLastInboundAt?: Date | null;
+    /** What the free-form send is refused with, when Meta refuses it. */
+    textRefuseWith?: Error;
+    /** The `lead_alerts` row a delivery receipt names, if one exists. */
+    stored?: Record<string, unknown> | null;
+    /** The customer's number, when a test needs it to match somebody's own. */
+    customerWaId?: string;
   } = {},
 ) {
   const sent: Record<string, unknown>[] = [];
+  const texts: Record<string, unknown>[] = [];
   const inserted: Record<string, unknown>[] = [];
+  const updates: Record<string, unknown>[] = [];
   const alertQueries: { kind?: string; createdAt?: { gt: Date } }[] = [];
   const messageQueries: Record<string, unknown>[] = [];
   const conversationQueries: Record<string, unknown>[] = [];
   const rosterQueries: Record<string, unknown>[] = [];
+  const windowQueries: Record<string, unknown>[] = [];
 
   const prisma = {
     conversation: {
@@ -129,8 +141,18 @@ function build(
         return {
           accountId: "acct-1",
           assignedToUserId: options.assigned ?? null,
-          contact: { profileName: "Dosa", waId: "919900000000" },
+          contact: {
+            profileName: "Dosa",
+            waId: options.customerWaId ?? "919900000000",
+          },
         };
+      },
+      findFirst: async (args: { where: Record<string, unknown> }) => {
+        windowQueries.push(args.where);
+
+        // The employee's own thread. Absent by default, which is the case the
+        // template exists for: nobody on that phone ever wrote in.
+        return { lastInboundAt: options.employeeLastInboundAt ?? null };
       },
     },
     message: {
@@ -161,6 +183,18 @@ function build(
       },
       create: async (args: { data: Record<string, unknown> }) => {
         inserted.push(args.data);
+        return args.data;
+      },
+      findUnique: async (args: { where: { wamid: string } }) => {
+        const row = options.stored ?? null;
+
+        return row && row.wamid === args.where.wamid ? row : null;
+      },
+      update: async (args: {
+        where: { id: string };
+        data: Record<string, unknown>;
+      }) => {
+        updates.push(args.data);
         return args.data;
       },
     },
@@ -225,6 +259,11 @@ function build(
       sent.push(input);
       return "wamid.1";
     },
+    sendText: async (input: Record<string, unknown>) => {
+      if (options.textRefuseWith) throw options.textRefuseWith;
+      texts.push(input);
+      return "wamid.text.1";
+    },
   } as unknown as InboxGraph;
 
   const box = { open: (value: string) => `open:${value}` } as unknown as SecretBox;
@@ -232,11 +271,14 @@ function build(
   return {
     alerts: new LeadAlerts(prisma, graph, box),
     sent,
+    texts,
     inserted,
+    updates,
     alertQueries,
     messageQueries,
     conversationQueries,
     rosterQueries,
+    windowQueries,
   };
 }
 
@@ -704,4 +746,221 @@ test("a thread from another workspace sends nothing at all", async () => {
   assert.equal(told, false);
   assert.equal(sent.length, 0);
   assert.equal(inserted.length, 0);
+});
+
+/* ------------------------------------------------------------------ */
+/* The employee's own window                                           */
+/* ------------------------------------------------------------------ */
+
+test("the text an employee receives names the customer, the number and the question", () => {
+  const body = alertMessage({
+    recipient: "Jayaveer",
+    designation: "Sales",
+    customer: "Dosa",
+    customerWaId: "919900000000",
+    question: "  what is the price?  ",
+  });
+
+  assert.equal(
+    body,
+    [
+      "New lead for Jayaveer (Sales)",
+      "",
+      "Customer: Dosa",
+      "Phone: +919900000000",
+      "Asked: what is the price?",
+      "",
+      "Assigned to: Jayaveer",
+    ].join("\n"),
+  );
+});
+
+test("a workspace with no designation greets the employee plainly", () => {
+  const body = alertMessage({
+    recipient: "Jayaveer",
+    designation: null,
+    customer: "Dosa",
+    customerWaId: "919900000000",
+    question: "how much?",
+  });
+
+  assert.match(body, /^New lead for Jayaveer\n/);
+});
+
+test("an employee who wrote to this number gets a free-form text, not a template", async () => {
+  const { alerts, texts, sent, inserted } = build({
+    assigned: "user-2",
+    employeeLastInboundAt: new Date(Date.now() - 60 * 60 * 1000),
+  });
+
+  // The configured language is `en` and the template is approved in `en_US`.
+  // Irrelevant here: inside the window no template is read or sent at all.
+  await alerts.consider("ws-1", "c-1", "what is the price of R50-M?", plan());
+
+  assert.equal(texts.length, 1);
+  assert.equal(sent.length, 0);
+
+  const message = texts[0] as {
+    to: string;
+    body: string;
+    contextWamid: string | null;
+    phoneNumberId: string;
+    token: string;
+  };
+
+  assert.equal(message.to, "919000000002");
+  assert.equal(message.phoneNumberId, "p-1");
+  assert.equal(message.token, "open:sealed");
+  // Nothing to quote: the customer's message is not this conversation.
+  assert.equal(message.contextWamid, null);
+  assert.match(message.body, /^New lead for Rekha \(Sales\)/);
+  assert.match(message.body, /Customer: Dosa/);
+  assert.match(message.body, /Phone: \+919900000000/);
+  assert.match(message.body, /Asked: what is the price of R50-M\?/);
+
+  // The row says which channel carried it, and a text has no template to name.
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].channel, "TEXT");
+  assert.equal(inserted[0].templateName, null);
+  assert.equal(inserted[0].templateLanguage, null);
+  assert.equal(inserted[0].status, "PENDING");
+  assert.equal(inserted[0].wamid, "wamid.text.1");
+  assert.equal(inserted[0].recipientPhone, "919000000002");
+});
+
+test("a window that closed yesterday hands the alert back to the template", async () => {
+  const { alerts, texts, sent } = build({
+    assigned: "user-2",
+    employeeLastInboundAt: new Date(
+      Date.now() - (ALERT_COOLDOWN_MS + 60 * 1000),
+    ),
+  });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
+  assert.equal(texts.length, 0);
+  assert.equal(sent.length, 1);
+  assert.equal((sent[0] as { name: string }).name, "lead_alert");
+});
+
+test("the window is read against the sending account and the dialled phone", async () => {
+  const { alerts, windowQueries } = build({ assigned: "user-2" });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
+  // A window belongs to one business number and one customer number. The same
+  // employee's thread on another number opens nothing here.
+  assert.deepEqual(windowQueries[0], {
+    workspaceId: "ws-1",
+    accountId: "acct-1",
+    contact: { waId: "919000000002" },
+  });
+});
+
+test("a text refused because the window had just shut falls back to the template", async () => {
+  const { alerts, texts, sent, inserted } = build({
+    assigned: "user-2",
+    employeeLastInboundAt: new Date(Date.now() - 23 * 60 * 60 * 1000),
+    textRefuseWith: new MetaRequestError(400, {
+      message: "Re-engagement message",
+      code: 131047,
+    }),
+  });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
+  assert.equal(texts.length, 0);
+  assert.equal(sent.length, 1);
+  // One row for the send that happened, not one per attempt.
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].channel, "TEMPLATE");
+  assert.equal(inserted[0].status, "PENDING");
+});
+
+test("when both channels are refused the row carries both refusals and Meta's code", async () => {
+  const { alerts, sent, inserted } = build({
+    assigned: "user-2",
+    employeeLastInboundAt: new Date(Date.now() - 60 * 60 * 1000),
+    textRefuseWith: new MetaRequestError(400, {
+      message: "Message not delivered",
+      code: 131026,
+    }),
+    refuseWith: new MetaRequestError(400, {
+      message: "Business eligibility payment issue",
+      code: 131042,
+    }),
+  });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
+  assert.equal(sent.length, 0);
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].status, "FAILED");
+  // The template's code names the fix; the text's refusal is kept in the
+  // sentence instead of vanishing because the second attempt also failed.
+  assert.equal(inserted[0].errorCode, "131042");
+  assert.match(String(inserted[0].error), /text failed \(Message not delivered\)/);
+  assert.match(String(inserted[0].error), /Business eligibility payment issue/);
+});
+
+test("a refused text with no template to fall back on is recorded FAILED as a text", async () => {
+  const { alerts, inserted } = build({
+    assigned: "user-2",
+    approved: false,
+    employeeLastInboundAt: new Date(Date.now() - 60 * 60 * 1000),
+    textRefuseWith: new MetaRequestError(400, {
+      message: "Message not delivered",
+      code: 131026,
+    }),
+  });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
+  assert.equal(inserted.length, 1);
+  assert.equal(inserted[0].status, "FAILED");
+  assert.equal(inserted[0].channel, "TEXT");
+  assert.equal(inserted[0].errorCode, "131026");
+});
+
+test("an employee asking on their own number is not alerted about themselves", async () => {
+  // The live thread: the Sales member writes to the business number from the
+  // number alerts are addressed to, so he is both the customer and the
+  // recipient. Nobody needs telling about their own question.
+  const { alerts, texts, sent, inserted } = build({
+    assigned: "user-2",
+    customerWaId: "919000000002",
+    employeeLastInboundAt: new Date(Date.now() - 60 * 60 * 1000),
+  });
+
+  await alerts.consider("ws-1", "c-1", "what is the price of R50-M?", plan());
+
+  assert.equal(texts.length, 0);
+  assert.equal(sent.length, 0);
+  assert.equal(inserted.length, 0);
+});
+
+test("a receipt for the text advances the row it names", async () => {
+  const { alerts, updates } = build({
+    stored: {
+      id: "alert-1",
+      wamid: "wamid.text.1",
+      workspaceId: "ws-1",
+      status: "PENDING",
+      deliveredAt: null,
+    },
+  });
+
+  await alerts.applyStatuses("ws-1", [
+    {
+      wamid: "wamid.text.1",
+      status: "delivered",
+      error: null,
+      code: null,
+    },
+  ]);
+
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].status, "DELIVERED");
+  // Stamped by the receipt, never by the send.
+  assert.ok(updates[0].deliveredAt instanceof Date);
 });

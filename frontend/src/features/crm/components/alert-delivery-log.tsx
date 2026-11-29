@@ -248,6 +248,12 @@ function AlertRow({ alert }: { alert: AlertDelivery }) {
           To {alert.recipientName ?? "an employee"} at{" "}
           <span className="tabular-nums">{dialable(alert.recipientPhone)}</span>
           {" · "}
+          {/* Which channel carried it: a free-form text needs no approved
+              wording, so naming a template here would be a false claim. */}
+          {alert.channel === "TEXT"
+            ? "free-form text"
+            : (alert.templateName ?? "template")}
+          {" · "}
           {shortStamp(alert.createdAt)}
         </p>
         <p

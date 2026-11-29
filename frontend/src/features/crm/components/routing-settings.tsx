@@ -185,11 +185,12 @@ export function RoutingSettings({
       <div className="border-t border-border pt-4">
         <Label htmlFor="alert-template">Alert the team on personal WhatsApp</Label>
         <p className="mt-1 text-[12px] leading-relaxed text-muted-foreground">
-          When a customer asks about a price or about the product, a template
-          goes out from this business number to the WhatsApp of whoever the
-          lead belongs to — its assignee, else the next employee in rotation,
-          and only the owner once no employee can be reached. Leave the
-          template empty to switch it off.
+          When a customer asks about a price or about the product, a message goes
+          out from this business number to the WhatsApp of whoever the lead
+          belongs to — its assignee, else the next employee in rotation, and only
+          the owner once no employee can be reached. It is a plain text while the
+          employee&apos;s own 24-hour window is open, and the approved template
+          below otherwise. Leave the template empty to switch it off.
         </p>
 
         <div className="mt-2 grid gap-2 sm:grid-cols-[1fr_7rem]">
@@ -216,7 +217,9 @@ export function RoutingSettings({
         <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
           Meta has to approve the template first, and its body needs four
           variables in this order: the employee&apos;s first name, the
-          customer&apos;s name, the customer&apos;s number, and the question.
+          customer&apos;s name, the customer&apos;s number, and the question. It is
+          the fallback outside the window, and the only message WhatsApp lets a
+          business start then, so it is still required.
         </p>
       </div>
 

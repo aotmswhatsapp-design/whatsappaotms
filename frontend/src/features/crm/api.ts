@@ -17,6 +17,12 @@ export type BoardColumn = "NEW" | "INTERESTED" | "FOLLOW_UP" | "NOT_INTERESTED";
 export type AlertKind = "price" | "details" | "handoff";
 
 /**
+ * Which kind of message carried an alert. `TEXT` is free-form and only legal
+ * inside the employee's own 24-hour window; `TEMPLATE` is approved wording.
+ */
+export type AlertChannel = "TEMPLATE" | "TEXT";
+
+/**
  * `PENDING` means Meta accepted the message and no receipt has arrived yet; it
  * is not a delivery. Only `DELIVERED` and `READ` are receipts, and `FAILED`
  * carries the code and sentence Meta refused it with.
@@ -155,14 +161,16 @@ export function taskWhatsApp(id: string): Promise<{ url: string; text: string }>
 export interface AlertDelivery {
   id: string;
   kind: AlertKind;
+  channel: AlertChannel;
   status: AlertStatus;
   /** The number Meta was asked to deliver to, as stored (digits only). */
   recipientPhone: string;
   recipientName: string | null;
   customerName: string | null;
   customerWaId: string | null;
-  templateName: string;
-  templateLanguage: string;
+  /** Null on a `TEXT` row: free-form wording has no template behind it. */
+  templateName: string | null;
+  templateLanguage: string | null;
   /**
    * False when the row predates `wamid` tracking: no receipt can ever name it,
    * so its delivery is unknown rather than confirmed.

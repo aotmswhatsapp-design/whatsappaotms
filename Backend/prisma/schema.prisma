@@ -1195,8 +1195,14 @@ model LeadAlert {
   recipientPhone  String   @map("recipient_phone")
   /// `price` or `details`: which question fired it.
   kind            String
-  templateName    String   @map("template_name")
-  templateLanguage String  @map("template_language")
+  /// `TEMPLATE` or `TEXT`: what actually went to the employee. A text is only
+  /// legal while the 24-hour window is open, so this is also a record of what
+  /// the send believed at that moment.
+  channel         String   @default("TEMPLATE")
+  /// Null on a `TEXT` row: a free-form message has no approved wording behind
+  /// it, and `""` would read as a template literally named nothing.
+  templateName    String?  @map("template_name")
+  templateLanguage String? @map("template_language")
   /// Meta's id for the send it accepted — the only key a delivery-status
   /// webhook carries, and therefore the only way this row can ever learn what
   /// became of it. Null when Meta refused the send outright, and on rows
