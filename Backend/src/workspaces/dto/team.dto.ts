@@ -10,6 +10,8 @@ import {
   MinLength,
 } from "class-validator";
 
+import { DIALABLE_PHONE } from "../../common/phone";
+
 const trim = ({ value }: { value: unknown }): unknown =>
   typeof value === "string" ? value.trim() : value;
 
@@ -101,8 +103,11 @@ export class UpdateMemberProfileDto {
 
   @IsOptional()
   @Transform(({ value }) => phoneDigits(value))
-  @Matches(/^\d{8,15}$/, {
-    message: "Enter the number with its country code, digits only.",
+  // Eleven digits minimum: a bare local number is accepted by Meta and then
+  // never delivered, so it is refused here, where somebody can be told why.
+  @Matches(DIALABLE_PHONE, {
+    message:
+      "Add the country code: digits only, country code first (for example 917995232673).",
   })
   personalWhatsApp?: string | null;
 }

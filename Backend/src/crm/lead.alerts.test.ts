@@ -103,6 +103,8 @@ function build(
     question?: string | null;
     /** The owner's own number; null models an owner who has none. */
     ownerNumber?: string | null;
+    /** The assignee's stored number. The live failure was `7995232673`. */
+    assigneeNumber?: string | null;
   } = {},
 ) {
   const sent: Record<string, unknown>[] = [];
@@ -160,7 +162,10 @@ function build(
         // the fallback can be exercised from the same fixture.
         if (userId === "user-2") {
           return {
-            personalWhatsApp: "919000000002",
+            personalWhatsApp:
+              options.assigneeNumber === undefined
+                ? "919000000002"
+                : options.assigneeNumber,
             user: { fullName: "Rekha Menon" },
           };
         }
@@ -298,6 +303,19 @@ test("an employee whose number cannot be dialled is passed over", async () => {
   await alerts.consider("ws-1", "c-1", "how much?", plan());
 
   assert.equal(sent.length, 1);
+  assert.equal((sent[0] as { to: string }).to, "919000000002");
+});
+
+test("the rotation passes over a number stored without its country code", async () => {
+  const { alerts, sent } = build({
+    roster: [
+      { userId: "user-3", personalWhatsApp: "7995232673", fullName: "Local Only" },
+      { userId: "user-2", personalWhatsApp: "919000000002", fullName: "Rekha Menon" },
+    ],
+  });
+
+  await alerts.consider("ws-1", "c-1", "how much?", plan());
+
   assert.equal((sent[0] as { to: string }).to, "919000000002");
 });
 
@@ -521,6 +539,24 @@ test("the quoted question is read inside the tenant, and only from the customer"
 
 test("a thread with no inbound body is not escalated", async () => {
   const { alerts, sent, inserted } = build({ assigned: "user-2", question: null });
+
+  const told = await alerts.escalate("ws-1", "c-1", plan());
+
+  assert.equal(told, false);
+  assert.equal(sent.length, 0);
+  assert.equal(inserted.length, 0);
+});
+
+test("a handoff to a number with no country code sends nothing and says so", async () => {
+  // The exact live failure: `7995232673` was saved on the member row, Meta
+  // answered 200, no phone rang, and the customer was told the team was asked.
+  // Passing the number over instead makes the customer's line the honest one.
+  const { alerts, sent, inserted } = build({
+    assigned: "user-2",
+    assigneeNumber: "7995232673",
+    roster: [],
+    ownerNumber: null,
+  });
 
   const told = await alerts.escalate("ws-1", "c-1", plan());
 

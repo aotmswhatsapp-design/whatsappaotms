@@ -1,6 +1,7 @@
 import { Injectable, Logger } from "@nestjs/common";
 
 import { SecretBox } from "../common/crypto/secret-box";
+import { isDialable } from "../common/phone";
 import { InboxGraph } from "../inbox/inbox.graph";
 import { PrismaService } from "../prisma/prisma.service";
 import type { RoutingPlan } from "./crm.settings";
@@ -119,13 +120,16 @@ interface MemberRow {
  * The person, if they can be reached.
  *
  * The number must be digits with the country code first — the same rule the
- * follow-up link uses. A number Meta cannot dial is not an alert, it is a
- * failed send in the log, so a member who fails this is passed over.
+ * follow-up link uses, and the one `DIALABLE_PHONE` states once. A number Meta
+ * cannot dial is not an alert, it is a failed send in the log, so a member who
+ * fails this is passed over. Passing over is the honest outcome: the customer
+ * then hears that the team will reply when it can, rather than that somebody
+ * was asked when the message was addressed to a number nobody owns.
  */
 function reachable(row: MemberRow): Recipient | null {
   const phone = row.personalWhatsApp?.trim() ?? "";
 
-  if (!/^\d{8,15}$/.test(phone)) return null;
+  if (!isDialable(phone)) return null;
 
   return {
     userId: row.userId,

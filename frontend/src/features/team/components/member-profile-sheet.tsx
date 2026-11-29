@@ -56,10 +56,15 @@ export function MemberProfileSheet({
     // number that leaves is digits only, because that is what `wa.me` takes.
     const digits = personal.replace(/\D+/g, "");
 
-    if (digits && (digits.length < 8 || digits.length > 15)) {
+    // Eleven digits minimum, not eight: a number typed without its country code
+    // (`7995232673`) is accepted by Meta and then never delivered, so the lead
+    // alert says SENT while nobody's phone rings. Refusing it here is the only
+    // place the mistake is still cheap.
+    if (digits && (digits.length < 11 || digits.length > 15)) {
       toast.push({
         tone: "error",
-        title: "The number needs 8 to 15 digits, country code first",
+        title: "Add the country code — Indian numbers start with 91",
+        description: "For example 917995232673, digits only.",
         duration: 0,
       });
       return;
@@ -173,8 +178,9 @@ export function MemberProfileSheet({
               value={personal}
             />
             <p className="mt-1.5 text-[12px] leading-relaxed text-muted-foreground">
-              Digits only, with the country code. Nothing is sent from here by
-              itself — the follow-up link opens the chat and the member sends.
+              Digits only, starting with the country code (91 for India). Nothing
+              is sent from here by itself — the follow-up link opens the chat and
+              the member sends.
             </p>
           </div>
 
