@@ -43,8 +43,6 @@ export function connectionStateOf(row: StageRow | null): ConnectionState {
   return stage === "details" ? "none" : stage === "webhook" ? "pending" : stage;
 }
 
-const PERSONAL_TYPES = new Set(["PERSONAL", "MEDIA_CREATOR"]);
-
 const ACCOUNT_SELECT = {
   id: true,
   externalId: true,
@@ -113,6 +111,7 @@ export class InstagramService {
     enabled: boolean;
     appId: string | null;
     appSecretSet: boolean;
+    configId: string | null;
     redirectUri: string | null;
     graphVersion: string;
     verifyToken: string | null;
@@ -123,11 +122,15 @@ export class InstagramService {
     // which reads as Meta refusing the account rather than as a value nobody
     // set. `config` reports the fact; the screen names the variable.
     const appSecretSet = Boolean(this.env.get<string>("INSTAGRAM_APP_SECRET"));
+    // The configuration, not the URL, decides which permissions the tenant is
+    // asked for. Without it the dialog has no `config_id` and Meta refuses it.
+    const configId = this.env.get<string>("INSTAGRAM_CONFIG_ID") ?? null;
 
     return {
-      enabled: Boolean(appId && appSecretSet && this.redirectUri),
+      enabled: Boolean(appId && appSecretSet && configId && this.redirectUri),
       appId,
       appSecretSet,
+      configId,
       redirectUri: this.redirectUri,
       graphVersion: this.graphVersion,
       // One per deployment, not per workspace: the operator pastes it into
@@ -142,9 +145,10 @@ export class InstagramService {
 
     const appId = this.env.get<string>("INSTAGRAM_APP_ID");
     const appSecret = this.env.get<string>("INSTAGRAM_APP_SECRET");
+    const configId = this.env.get<string>("INSTAGRAM_CONFIG_ID");
     const redirectUri = this.redirectUri;
 
-    if (!appId || !appSecret || !redirectUri) {
+    if (!appId || !appSecret || !configId || !redirectUri) {
       throw new ServiceUnavailableException({
         message: "Instagram is not configured on this deployment.",
         code: "INSTAGRAM_NOT_CONFIGURED",
@@ -154,6 +158,7 @@ export class InstagramService {
     return {
       url: authorizeUrl({
         appId,
+        configId,
         redirectUri,
         state: signState(
           { workspaceId, userId: claims.id, nonce: newNonce(), ts: Date.now() },
@@ -185,16 +190,19 @@ export class InstagramService {
     }
 
     try {
-      const short = await this.graph.exchangeCode({ code: query.code, redirectUri });
-      const long = await this.graph.exchangeLongLived(short.accessToken);
-      const me = await this.graph.me(long.accessToken);
+      const { accessToken } = await this.graph.exchangeCode({ code: query.code });
+      const shared = await this.graph.accounts(accessToken);
 
-      if (me.accountType && PERSONAL_TYPES.has(me.accountType)) {
-        return home("personal");
-      }
+      // Phase 1 connects one account per workspace. A shared set of two is not
+      // something to guess at: picking one would send a tenant's messages from
+      // a profile they did not choose.
+      if (shared.length === 0) return home("noaccount");
+      if (shared.length > 1) return home("ambiguous");
+
+      const [chosen] = shared;
 
       const existing = await this.prisma.channelAccount.findUnique({
-        where: { channel_externalId: { channel: "INSTAGRAM", externalId: me.userId } },
+        where: { channel_externalId: { channel: "INSTAGRAM", externalId: chosen.id } },
         select: { id: true, workspaceId: true },
       });
 
@@ -207,10 +215,14 @@ export class InstagramService {
       const now = new Date();
       const id = existing?.id ?? randomUUID();
       const credential = {
-        username: me.username,
-        accountType: me.accountType,
-        accessTokenCipher: this.box.seal(long.accessToken),
-        tokenExpiresAt: new Date(now.getTime() + long.expiresIn * 1000),
+        username: chosen.username,
+        // Unified Login never offers a non-professional account, so the column
+        // has no source. It stays null rather than inventing a value.
+        accountType: null,
+        accessTokenCipher: this.box.seal(accessToken),
+        // The deployment's own SUAT was inspected: `expires_at` and
+        // `data_access_expires_at` are both 0, so nothing schedules a refresh.
+        tokenExpiresAt: null,
         graphVersion: this.graphVersion,
         status: "CONNECTED" as const,
         statusReason: null,
@@ -224,7 +236,7 @@ export class InstagramService {
           where: { id },
           data: {
             userId: state.userId,
-            label: me.username,
+            label: chosen.username,
             // We are about to subscribe again; a stale timestamp from the last
             // connection would claim a subscription this one may not have.
             instagram: { update: { ...credential, webhookSubscribedAt: null } },
@@ -237,8 +249,8 @@ export class InstagramService {
             workspaceId: state.workspaceId,
             userId: state.userId,
             channel: "INSTAGRAM",
-            externalId: me.userId,
-            label: me.username,
+            externalId: chosen.id,
+            label: chosen.username,
             // The child's primary key is the parent's: Prisma fills it in.
             instagram: { create: credential },
           },
@@ -246,7 +258,7 @@ export class InstagramService {
       }
 
       try {
-        await this.graph.subscribe(me.userId, long.accessToken);
+        await this.graph.subscribe(chosen.id, accessToken);
         await this.prisma.instagramAccount.update({
           where: { id },
           data: { webhookSubscribedAt: now },
@@ -255,7 +267,7 @@ export class InstagramService {
         // Not a failed connection: the token works, and the screen offers
         // Repair. This is the difference between `webhook` and `error`.
         this.logger.warn(
-          `subscribed_apps failed for ${me.userId}: ${messageOf(error)}`,
+          `subscribed_apps failed for ${chosen.id}: ${messageOf(error)}`,
         );
       }
 
@@ -303,9 +315,9 @@ export class InstagramService {
     };
   }
 
-  /** A forced read of `me`. On a rejected token the verdict is written; on a
-   *  transport failure it is left alone, because Meta being unreachable is not
-   *  evidence that the token died. */
+  /** A forced read of the assigned-accounts list. On a rejected token the
+   *  verdict is written; on a transport failure it is left alone, because Meta
+   *  being unreachable is not evidence that the token died. */
   async check(claims: AuthClaims) {
     const { workspaceId } = await this.workspaces.primaryFor(claims);
     const row = await this.current(workspaceId);
@@ -318,7 +330,22 @@ export class InstagramService {
     }
 
     try {
-      await this.graph.me(this.box.open(row.instagram.accessTokenCipher));
+      const token = this.box.open(row.instagram.accessTokenCipher);
+      const shared = await this.graph.accounts(token);
+
+      // A system-user token keeps working after the tenant stops sharing the
+      // account, so a check that asked only whether the token is alive would be
+      // a green light on a channel that cannot send. The assigned list is the
+      // only source of truth; a missing id is reported through the same
+      // `permission` branch the catch already writes.
+      if (!shared.some((account) => account.id === row.externalId)) {
+        throw new InstagramGraphError(
+          "permission",
+          "The Instagram account is no longer shared with this app.",
+          403,
+          null,
+        );
+      }
 
       if (row.instagram.status !== "CONNECTED") {
         await this.prisma.instagramAccount.update({
@@ -428,12 +455,23 @@ export class InstagramService {
       });
     }
 
-    const me = await this.graph.me(this.box.open(row.instagram.accessTokenCipher));
+    const shared = await this.graph.accounts(
+      this.box.open(row.instagram.accessTokenCipher),
+    );
+    const chosen = shared.find((account) => account.id === row.externalId);
+
+    if (!chosen) {
+      throw new ConflictException({
+        message:
+          "The Instagram account is no longer shared with this app. Connect again.",
+        code: "INSTAGRAM_ACCOUNT_NOT_SHARED",
+      });
+    }
 
     return {
-      instagramId: me.userId,
-      username: me.username,
-      accountType: me.accountType,
+      instagramId: chosen.id,
+      username: chosen.username,
+      accountType: null,
     };
   }
 

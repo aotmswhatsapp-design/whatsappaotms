@@ -17,13 +17,6 @@ export interface OAuthState {
 
 export const STATE_MAX_AGE_MS = 10 * 60 * 1000;
 
-export const SCOPES = [
-  "instagram_business_basic",
-  "instagram_business_manage_messages",
-  "instagram_business_manage_comments",
-  "instagram_business_manage_insights",
-].join(",");
-
 /**
  * A signing key derived from the encryption secret under its own label.
  *
@@ -98,17 +91,27 @@ export function newNonce(): string {
   return randomBytes(12).toString("base64url");
 }
 
+/**
+ * Unified Login consent.
+ *
+ * `config_id` replaces `scope`: the configuration holds the permission list and
+ * the asset list, so a URL that also asked for scopes would duplicate or
+ * contradict it. `display=page` because this is a full-page navigation, not the
+ * JS SDK popup the WhatsApp flow opens.
+ */
 export function authorizeUrl(input: {
   appId: string;
+  configId: string;
   redirectUri: string;
   state: string;
 }): string {
-  const url = new URL("https://www.instagram.com/oauth/authorize");
+  const url = new URL("https://www.facebook.com/dialog/oauth");
 
   url.searchParams.set("client_id", input.appId);
+  url.searchParams.set("config_id", input.configId);
   url.searchParams.set("redirect_uri", input.redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", SCOPES);
+  url.searchParams.set("display", "page");
   url.searchParams.set("state", input.state);
 
   return url.toString();

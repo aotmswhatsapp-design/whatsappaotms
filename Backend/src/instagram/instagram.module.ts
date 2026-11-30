@@ -12,7 +12,6 @@ import { InstagramEvents } from "./instagram.events";
 import { InstagramGraphModule } from "./instagram.graph.module";
 import { InstagramJobs } from "./instagram.jobs";
 import { InstagramOAuthController } from "./instagram.oauth.controller";
-import { InstagramRunner } from "./instagram.runner";
 import { InstagramService } from "./instagram.service";
 import { InstagramStore } from "./instagram.store";
 import { InstagramWebhookController } from "./instagram.webhook.controller";
@@ -50,7 +49,6 @@ import { InstagramWebhookController } from "./instagram.webhook.controller";
     InstagramStore,
     InstagramDelivery,
     InstagramJobs,
-    InstagramRunner,
     ChannelJobsService,
     SecretBox,
   ],

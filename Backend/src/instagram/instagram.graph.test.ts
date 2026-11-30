@@ -124,22 +124,44 @@ test("the subscription names both fields Meta must deliver", async () => {
   assert.equal(calls[0].init.method, "POST");
 });
 
-test("the code exchange is form-encoded against api.instagram.com", async () => {
-  const calls = stub(200, { access_token: "short", user_id: "42" });
+test("the code exchange is a GET against the Facebook graph host", async () => {
+  const calls = stub(200, { access_token: "suat", token_type: "bearer" });
 
-  const result = await graph().exchangeCode({
-    code: "the-code",
-    redirectUri: "https://api.example.com/api/v1/instagram/callback",
+  const result = await graph().exchangeCode({ code: "the-code" });
+
+  const url = new URL(calls[0].url);
+
+  assert.equal(url.origin + url.pathname, "https://graph.test/v23.0/oauth/access_token");
+  assert.equal(url.searchParams.get("client_id"), "1234567890");
+  assert.equal(url.searchParams.get("client_secret"), "secret-value");
+  assert.equal(url.searchParams.get("code"), "the-code");
+  // Neither belongs to the Unified Login exchange: the redirect is bound
+  // during consent, and there is no grant type.
+  assert.equal(url.searchParams.get("redirect_uri"), null);
+  assert.equal(url.searchParams.get("grant_type"), null);
+  assert.equal(calls[0].init.method, "GET");
+  assert.deepEqual(result, { accessToken: "suat" });
+});
+
+test("assigned accounts are flattened and rows without an id are dropped", async () => {
+  const calls = stub(200, {
+    data: [
+      { id: "17841456254587340", username: "aotms_ai" },
+      { username: "no-id" },
+      { id: "", username: "blank" },
+    ],
+    paging: { cursors: { before: "b", after: "a" } },
   });
 
-  assert.equal(calls[0].url, "https://api.instagram.com/oauth/access_token");
+  const accounts = await graph().accounts("a-suat");
+
   assert.equal(
-    (calls[0].init.headers as Record<string, string>)["content-type"],
-    "application/x-www-form-urlencoded",
+    calls[0].url,
+    "https://graph.test/v23.0/me/assigned_instagram_accounts?fields=id,username",
   );
   assert.equal(
-    String(calls[0].init.body),
-    "client_id=1234567890&client_secret=secret-value&grant_type=authorization_code&redirect_uri=https%3A%2F%2Fapi.example.com%2Fapi%2Fv1%2Finstagram%2Fcallback&code=the-code",
+    (calls[0].init.headers as Record<string, string>).authorization,
+    "Bearer a-suat",
   );
-  assert.deepEqual(result, { accessToken: "short", userId: "42" });
+  assert.deepEqual(accounts, [{ id: "17841456254587340", username: "aotms_ai" }]);
 });

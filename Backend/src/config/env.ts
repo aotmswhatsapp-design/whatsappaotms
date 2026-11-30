@@ -220,9 +220,9 @@ export const envSchema = z.object({
    */
   WHATSAPP_STATUS_TTL_MS: z.coerce.number().int().min(0).default(300_000),
   /**
-   * Instagram Login. Optional like the WhatsApp platform app, so a local API
-   * still boots and the channel screen says which value is missing instead of
-   * inventing one.
+   * Instagram (Unified Login). Optional like the WhatsApp platform app, so a
+   * local API still boots and the channel screen says which value is missing
+   * instead of inventing one.
    */
   INSTAGRAM_APP_ID: z
     .string()
@@ -232,6 +232,16 @@ export const envSchema = z.object({
   INSTAGRAM_APP_SECRET: z
     .string()
     .min(10)
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  /**
+   * The Facebook Login for Business configuration. `config_id`, not `scope`, is
+   * what tells Meta which permissions and assets to ask the tenant for, so an
+   * id and a secret without it cannot produce a working consent screen.
+   */
+  INSTAGRAM_CONFIG_ID: z
+    .string()
+    .regex(/^\d+$/, "INSTAGRAM_CONFIG_ID is a numeric configuration id")
     .optional()
     .or(z.literal("").transform(() => undefined)),
   /** A Facebook app delivering `object: "instagram"` signs with its own secret. */
@@ -256,13 +266,14 @@ export const envSchema = z.object({
     .url()
     .optional()
     .or(z.literal("").transform(() => undefined)),
-  /** Test seam: point this at a local stub. */
+  /**
+   * Test seam: point this at a local stub. Unified Login serves every call from
+   * the Facebook graph host — Instagram Login's host rejects its tokens.
+   */
   INSTAGRAM_GRAPH_BASE_URL: z
     .string()
     .url()
-    .default("https://graph.instagram.com"),
-  /** Refresh this many days before the 60-day token lapses. */
-  INSTAGRAM_TOKEN_REFRESH_DAYS: z.coerce.number().int().min(1).max(30).default(7),
+    .default("https://graph.facebook.com"),
   /** Global per-IP ceiling: requests per window, and the window in ms. */
   THROTTLE_TTL_MS: z.coerce.number().int().min(1_000).default(60_000),
   THROTTLE_LIMIT: z.coerce.number().int().min(1).default(120),

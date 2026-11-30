@@ -13,8 +13,8 @@ test("a deployment with no Instagram app still boots", () => {
   const parsed = envSchema.parse(base);
 
   assert.equal(parsed.INSTAGRAM_APP_ID, undefined);
-  assert.equal(parsed.INSTAGRAM_GRAPH_BASE_URL, "https://graph.instagram.com");
-  assert.equal(parsed.INSTAGRAM_TOKEN_REFRESH_DAYS, 7);
+  assert.equal(parsed.INSTAGRAM_CONFIG_ID, undefined);
+  assert.equal(parsed.INSTAGRAM_GRAPH_BASE_URL, "https://graph.facebook.com");
 });
 
 test("a blank Instagram app id is not a value", () => {
@@ -25,6 +25,12 @@ test("a blank Instagram app id is not a value", () => {
 
 test("an app id that is not numeric is rejected", () => {
   const parsed = envSchema.safeParse({ ...base, INSTAGRAM_APP_ID: "app-1" });
+
+  assert.equal(parsed.success, false);
+});
+
+test("a configuration id that is not numeric is rejected", () => {
+  const parsed = envSchema.safeParse({ ...base, INSTAGRAM_CONFIG_ID: "cfg-1" });
 
   assert.equal(parsed.success, false);
 });

@@ -50,25 +50,26 @@ test("garbage is not an error, it is a rejection", () => {
   assert.equal(readState("a.b.c", secret, state.ts), null);
 });
 
-test("the authorisation URL carries every documented parameter", () => {
+test("the consent URL is Facebook Login for Business, not Instagram Login", () => {
   const url = new URL(
     authorizeUrl({
-      appId: "1234567890",
+      appId: "2169660783840617",
+      configId: "1491630586492240",
       redirectUri: "https://api.example.com/api/v1/instagram/callback",
       state: "signed",
     }),
   );
 
-  assert.equal(url.origin + url.pathname, "https://www.instagram.com/oauth/authorize");
-  assert.equal(url.searchParams.get("client_id"), "1234567890");
+  assert.equal(url.origin + url.pathname, "https://www.facebook.com/dialog/oauth");
+  assert.equal(url.searchParams.get("client_id"), "2169660783840617");
+  assert.equal(url.searchParams.get("config_id"), "1491630586492240");
   assert.equal(url.searchParams.get("response_type"), "code");
+  assert.equal(url.searchParams.get("display"), "page");
   assert.equal(url.searchParams.get("state"), "signed");
   assert.equal(
     url.searchParams.get("redirect_uri"),
     "https://api.example.com/api/v1/instagram/callback",
   );
-  assert.equal(
-    url.searchParams.get("scope"),
-    "instagram_business_basic,instagram_business_manage_messages,instagram_business_manage_comments,instagram_business_manage_insights",
-  );
+  // Permissions live in the configuration; asking here contradicts it.
+  assert.equal(url.searchParams.get("scope"), null);
 });

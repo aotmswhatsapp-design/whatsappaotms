@@ -63,6 +63,8 @@ export interface ConfigPayload {
   appId: string | null;
   /** Whether the secret is set. The value itself never leaves the API. */
   appSecretSet: boolean;
+  /** Present once Unified Login is configured; the screen names it when absent. */
+  configId: string | null;
   redirectUri: string | null;
   graphVersion: string;
   verifyToken: string | null;

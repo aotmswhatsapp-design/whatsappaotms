@@ -54,6 +54,12 @@ export function classifyInstagramError(body: {
   return "other";
 }
 
+/** One Instagram account the tenant shared with the app. */
+export interface InstagramAccountRef {
+  id: string;
+  username: string | null;
+}
+
 @Injectable()
 export class InstagramGraph {
   private readonly logger = new Logger(InstagramGraph.name);
@@ -64,61 +70,60 @@ export class InstagramGraph {
 
   constructor(config: ConfigService) {
     this.baseUrl =
-      config.get<string>("INSTAGRAM_GRAPH_BASE_URL") ?? "https://graph.instagram.com";
+      config.get<string>("INSTAGRAM_GRAPH_BASE_URL") ?? "https://graph.facebook.com";
     this.graphVersion = config.get<string>("META_GRAPH_VERSION") ?? "v23.0";
     this.appId = config.get<string>("INSTAGRAM_APP_ID");
     this.appSecret = config.get<string>("INSTAGRAM_APP_SECRET");
   }
 
-  /** `POST https://api.instagram.com/oauth/access_token`, form-encoded. */
-  async exchangeCode(input: {
-    code: string;
-    redirectUri: string;
-  }): Promise<{ accessToken: string; userId: string }> {
-    const body = new URLSearchParams({
+  /**
+   * `GET graph.facebook.com/{v}/oauth/access_token`.
+   *
+   * Unified Login returns a Business Integration System User Access Token and
+   * no user id: the identity is resolved separately, in `accounts()`.
+   */
+  async exchangeCode(input: { code: string }): Promise<{ accessToken: string }> {
+    const query = new URLSearchParams({
       client_id: this.appId ?? "",
       client_secret: this.appSecret ?? "",
-      grant_type: "authorization_code",
-      redirect_uri: input.redirectUri,
       code: input.code,
     });
 
-    const payload = await this.send(
-      "https://api.instagram.com/oauth/access_token",
-      { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body: body.toString() },
-    );
+    const payload = await this.send(`${this.base()}/oauth/access_token?${query.toString()}`, {
+      method: "GET",
+    });
 
-    if (typeof payload.access_token !== "string" || typeof payload.user_id !== "string") {
-      throw new MetaShapeError("The code exchange returned no access_token or user_id.");
+    if (typeof payload.access_token !== "string") {
+      throw new MetaShapeError("The code exchange returned no access_token.");
     }
 
-    return { accessToken: payload.access_token, userId: payload.user_id };
+    return { accessToken: payload.access_token };
   }
 
-  /** The 60-day token. `ig_exchange_token` is not a refresh. */
-  async exchangeLongLived(token: string): Promise<{ accessToken: string; expiresIn: number }> {
-    return this.tokenCall("ig_exchange_token", token);
-  }
-
-  async refresh(token: string): Promise<{ accessToken: string; expiresIn: number }> {
-    return this.tokenCall("ig_refresh_token", token);
-  }
-
-  async me(token: string): Promise<{
-    userId: string;
-    username: string | null;
-    accountType: string | null;
-  }> {
+  /**
+   * The Instagram accounts the tenant shared.
+   *
+   * A system-user token's `/me` is the business integration system user, not an
+   * Instagram account, so this is the only place the identity exists.
+   */
+  async accounts(token: string): Promise<InstagramAccountRef[]> {
     const payload = await this.send(
-      `${this.base()}/me?fields=user_id,username,account_type`,
+      `${this.base()}/me/assigned_instagram_accounts?fields=id,username`,
       { method: "GET", headers: { authorization: `Bearer ${token}` } },
     );
 
-    return {
-      userId: String(payload.user_id ?? ""),
-      username: typeof payload.username === "string" ? payload.username : null,
-      accountType: typeof payload.account_type === "string" ? payload.account_type : null,
-    };
+    const rows = Array.isArray(payload.data) ? payload.data : [];
+
+    return rows
+      .filter(
+        (row): row is Record<string, unknown> =>
+          typeof row === "object" && row !== null,
+      )
+      .map((row) => ({
+        id: String(row.id ?? ""),
+        username: typeof row.username === "string" ? row.username : null,
+      }))
+      .filter((row) => row.id !== "");
   }
 
   /** Without this call Meta delivers nothing, however right the URL is. */
@@ -168,33 +173,6 @@ export class InstagramGraph {
     });
 
     return { mid: typeof payload.message_id === "string" ? payload.message_id : null };
-  }
-
-  private async tokenCall(
-    grant: string,
-    token: string,
-  ): Promise<{ accessToken: string; expiresIn: number }> {
-    const query = new URLSearchParams({
-      grant_type: grant,
-      access_token: token,
-    });
-
-    if (grant === "ig_exchange_token") {
-      query.set("client_secret", this.appSecret ?? "");
-    }
-
-    const payload = await this.send(`${this.base()}/access_token?${query.toString()}`, {
-      method: "GET",
-    });
-
-    if (typeof payload.access_token !== "string") {
-      throw new MetaShapeError("The token endpoint returned no access_token.");
-    }
-
-    return {
-      accessToken: payload.access_token,
-      expiresIn: Number(payload.expires_in ?? 0),
-    };
   }
 
   private base(): string {

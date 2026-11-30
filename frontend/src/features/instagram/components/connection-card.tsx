@@ -47,11 +47,16 @@ const OUTCOMES: Record<
     title: "Permission was not granted",
     description: "Nothing changed. Press Continue with Instagram to try again.",
   },
-  personal: {
+  noaccount: {
     tone: "info",
-    title: "That account is not a professional one",
+    title: "No Instagram account was shared",
+    description: "Connect again and select your account in Meta's window.",
+  },
+  ambiguous: {
+    tone: "info",
+    title: "More than one account was shared",
     description:
-      "Switch the account to Professional in the Instagram app, then connect again.",
+      "This version connects one Instagram account per workspace. Connect again and share a single account.",
   },
   invalid: {
     tone: "error",
@@ -416,9 +421,9 @@ function PrivacyNote() {
   return (
     <p className="flex items-start gap-2 text-[13px] leading-relaxed text-muted-foreground">
       <ShieldCheck className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      The access token is stored encrypted and never leaves the API. Personal
-      and creator accounts are refused: messages and comments can only be
-      answered on a professional account.
+      The access token is stored encrypted and never leaves the API. The
+      account is picked in Meta&apos;s window, where only a professional account
+      can be chosen.
     </p>
   );
 }
@@ -476,10 +481,11 @@ function DetailsBody({
 
   if (!config.enabled) {
     // Named rather than counted: an operator who sees the list can act on it,
-    // and one of the three missing is a different fault from none being set.
+    // and one of the four missing is a different fault from none being set.
     const missing = [
       config.appId ? null : "INSTAGRAM_APP_ID",
       config.appSecretSet ? null : "INSTAGRAM_APP_SECRET",
+      config.configId ? null : "INSTAGRAM_CONFIG_ID",
       config.redirectUri ? null : "INSTAGRAM_OAUTH_REDIRECT_URL",
     ].filter((key): key is string => key !== null);
 
@@ -497,7 +503,7 @@ function DetailsBody({
           </summary>
           <p className="mt-2 text-[12.5px] leading-relaxed text-muted-foreground">
             {missing.length === 0
-              ? "Both values are present, so the state reported here disagrees with the configuration. Check the API log."
+              ? "Every value is present, so the state reported here disagrees with the configuration. Check the API log."
               : `${missing.join(" and ")} ${missing.length === 1 ? "is" : "are"} still unset on the server.`}
           </p>
         </details>
@@ -557,7 +563,6 @@ function WebhookBody({
           label="App subscribed"
           value={account.webhookSubscribedAt ? when(account.webhookSubscribedAt) : "Not subscribed"}
         />
-        <Fact label="Token expires" value={when(account.tokenExpiresAt)} />
         <Fact label="Events received" value={String(account.eventCount)} />
       </dl>
 
@@ -614,8 +619,6 @@ function LiveBody({
       </p>
 
       <dl className="grid gap-4 sm:grid-cols-2">
-        <Fact label="Account type" value={account.accountType ?? "—"} />
-        <Fact label="Token expires" value={when(account.tokenExpiresAt)} />
         <Fact label="Events received" value={String(account.eventCount)} />
         <Fact
           label="Queue"
@@ -673,7 +676,6 @@ function ErrorBody({
       <dl className="grid gap-4 sm:grid-cols-2">
         <Fact label="Account" value={`@${account.username ?? account.instagramId}`} />
         <Fact label="Stored status" value={account.status ?? "—"} />
-        <Fact label="Token expires" value={when(account.tokenExpiresAt)} />
         <Fact label="Events received" value={String(account.eventCount)} />
       </dl>
 
@@ -843,7 +845,6 @@ function ReadOnly({
         <dl className="mt-5 grid gap-4 sm:grid-cols-2">
           <Fact label="Username" value={number?.username ? `@${number.username}` : "—"} />
           <Fact label="Instagram ID" value={number?.instagramId ?? "—"} />
-          <Fact label="Token expires" value={when(number?.tokenExpiresAt)} />
           <Fact
             label="Delivery"
             value={
