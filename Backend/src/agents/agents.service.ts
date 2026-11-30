@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
@@ -16,9 +17,16 @@ import type { AskAgentDto } from "./dto/ask-agent.dto";
 import type { CreateAgentDto } from "./dto/create-agent.dto";
 import type { ListRunsDto } from "./dto/list-runs.dto";
 import type { UpdateAgentDto } from "./dto/update-agent.dto";
+import type { UpdateReplyModeDto } from "./dto/update-reply-mode.dto";
 import { OpenRouter } from "./ai.openrouter";
 import { KnowledgeService, sourceView, type SourceView } from "./knowledge.service";
 import { detectLanguage } from "./language.detect";
+import {
+  MIN_DIGITS,
+  normalizeNumbers,
+  tooShort,
+  type ReplyMode,
+} from "./reply.mode";
 import { handoffLine } from "./reply.prompt";
 import { RetrievalService } from "./retrieval.service";
 import { answerFrom } from "./search/answer";
@@ -77,6 +85,13 @@ export interface RunView {
 
 export interface Usage {
   runs: number;
+}
+
+/** The reply-mode card's whole state: one word and one list. */
+export interface ReplyModeView {
+  mode: ReplyMode;
+  /** Digits only, country code included, in the order they were saved. */
+  allowedNumbers: string[];
 }
 
 export interface AgentDetail {
@@ -167,6 +182,69 @@ export class AgentsService {
         : null,
       accounts: accounts.map(channelOptionOf),
     };
+  }
+
+  /**
+   * Who the AI may answer here.
+   *
+   * Read in the same request that loads the screen, so the card cannot show a
+   * mode that another tab has already changed.
+   */
+  async replyMode(claims: AuthClaims): Promise<ReplyModeView> {
+    const { workspaceId } = await this.workspaces.primaryFor(claims);
+
+    const row = await this.prisma.workspace.findUniqueOrThrow({
+      where: { id: workspaceId },
+      select: { replyMode: true, allowedNumbers: true },
+    });
+
+    return { mode: row.replyMode, allowedNumbers: row.allowedNumbers };
+  }
+
+  /**
+   * The mode and the list it reads, written together.
+   *
+   * Two refusals, both aimed at the same mistake — a form that saves without
+   * the list. A short entry could never match a real `wa_id`, so it would
+   * silence the number it was meant to allow; a TEST that allows nobody would
+   * silence the whole number while looking like it was working.
+   */
+  async setReplyMode(
+    claims: AuthClaims,
+    dto: UpdateReplyModeDto,
+  ): Promise<ReplyModeView> {
+    const { workspaceId } = await this.workspaces.primaryFor(claims);
+
+    const short = tooShort(dto.allowedNumbers);
+
+    if (short.length > 0) {
+      throw new BadRequestException({
+        code: "NUMBER_TOO_SHORT",
+        message: `Include the country code — a number needs at least ${MIN_DIGITS} digits: ${short.join(", ")}.`,
+      });
+    }
+
+    const allowedNumbers = normalizeNumbers(dto.allowedNumbers);
+
+    if (dto.mode === "TEST" && allowedNumbers.length === 0) {
+      throw new BadRequestException({
+        code: "NO_TEST_NUMBERS",
+        message:
+          "Add at least one number before switching to test mode. An empty test list answers nobody.",
+      });
+    }
+
+    const row = await this.prisma.workspace.update({
+      where: { id: workspaceId },
+      data: { replyMode: dto.mode, allowedNumbers },
+      select: { replyMode: true, allowedNumbers: true },
+    });
+
+    this.logger.log(
+      `Reply mode is now ${row.replyMode} with ${row.allowedNumbers.length} listed number(s).`,
+    );
+
+    return { mode: row.replyMode, allowedNumbers: row.allowedNumbers };
   }
 
   async create(claims: AuthClaims, dto: CreateAgentDto): Promise<{ agent: AgentView }> {

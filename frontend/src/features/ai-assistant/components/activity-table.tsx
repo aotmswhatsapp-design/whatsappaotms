@@ -48,6 +48,7 @@ const REASONS: Record<string, string> = {
   "no-agent": "No active agent on the number",
   "no-channel": "The number was disconnected",
   handoff: "Handed to a person",
+  "test-mode": "Test mode — this number was not listed",
 };
 
 const COLUMNS: DataTableColumn[] = [

@@ -69,6 +69,14 @@ model User {
   @@map("users")
 }
 
+/// Whether the AI answers every customer or only the numbers a person
+/// listed. LIVE is the default: a workspace that never touched the setting is
+/// already behaving as its operator expects.
+enum ReplyMode {
+  TEST
+  LIVE
+}
+
 model Workspace {
   id        String   @id @default(uuid()) @db.Uuid
   name      String
@@ -77,6 +85,14 @@ model Workspace {
   ownerId   String   @map("owner_id") @db.Uuid
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
+
+  /// TEST: automated replies go only to `allowedNumbers`. LIVE: to everyone.
+  /// Read in the worker on every run, so flipping it silences the very next
+  /// message rather than the next deploy.
+  replyMode      ReplyMode @default(LIVE) @map("reply_mode")
+  /// Digits only, country code included (`919876543210`). An empty list is
+  /// only meaningful in LIVE; the API refuses a TEST with nobody on it.
+  allowedNumbers String[]  @default([]) @map("allowed_numbers")
 
   owner   User              @relation("WorkspaceOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   members WorkspaceMember[]
@@ -1122,7 +1138,7 @@ model AgentRun {
   outboundMessageId String?        @map("outbound_message_id") @db.Uuid
   status            AgentRunStatus @default(QUEUED)
   /// Why a run was left unsent, in one word: paused, superseded, window-closed,
-  /// no-context, no-agent, handoff.
+  /// no-context, no-agent, handoff, test-mode.
   reason            String?
   tokensIn          Int            @default(0) @map("tokens_in")
   tokensOut         Int            @default(0) @map("tokens_out")

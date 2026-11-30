@@ -7,6 +7,7 @@ import type {
   Channel,
   ChannelAccountOption,
   CreateAgentInput,
+  ReplyModeSetting,
   Run,
   RunFilters,
   Source,
@@ -34,6 +35,28 @@ export function fetchAgents(): Promise<{
 
 export function fetchAgent(id: string): Promise<AgentDetail> {
   return request<AgentDetail>(`/v1/agents/${id}`, { method: "GET" });
+}
+
+/**
+ * Who the AI may answer. Workspace-wide rather than per agent: two agents on
+ * one number share one answer to "do we talk to strangers yet?".
+ */
+export function fetchReplyMode(): Promise<ReplyModeSetting> {
+  return request<ReplyModeSetting>("/v1/agents/reply-mode", { method: "GET" });
+}
+
+/**
+ * The mode and its list, written whole. The server strips the punctuation from
+ * each number and answers with the rows it actually stored, so the form shows
+ * the digits that will be compared rather than the ones that were typed.
+ */
+export function saveReplyMode(
+  input: ReplyModeSetting,
+): Promise<ReplyModeSetting> {
+  return request<ReplyModeSetting>("/v1/agents/reply-mode", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
 }
 
 export function createAgent(input: CreateAgentInput): Promise<{ agent: Agent }> {

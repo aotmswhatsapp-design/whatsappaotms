@@ -21,6 +21,7 @@ import { OpenRouter } from "./ai.openrouter";
 import { DocumentsService } from "./documents/documents.service";
 import { detectLanguage, type LanguageCode } from "./language.detect";
 import { mayLift } from "./pause.lifecycle";
+import { answers } from "./reply.mode";
 import { handoffLine, matchesEscalation } from "./reply.prompt";
 import { RetrievalService } from "./retrieval.service";
 import { answerFrom } from "./search/answer";
@@ -194,6 +195,9 @@ export class ReplyService {
         aiPauseReason: true,
         lastInboundAt: true,
         contact: { select: { waId: true } },
+        // Who may be answered at all, read with the thread so the decision
+        // needs no second query and cannot straddle a settings change.
+        workspace: { select: { replyMode: true, allowedNumbers: true } },
         account: {
           select: {
             channel: true,
@@ -209,6 +213,25 @@ export class ReplyService {
 
     if (!conversation) {
       await this.skip(run.id, "no-agent");
+      return;
+    }
+
+    // First gate, and the cheapest: whether this workspace is talking to
+    // everyone or only to the numbers a person listed. A refused message is
+    // not lost — it is stored, unread and answerable by hand like any other.
+    // The refusal is recorded rather than dropped, so the Activity tab can
+    // say why a customer got no answer instead of leaving it a mystery.
+    //
+    // It sits above the pause gate on purpose: an unlisted thread must not be
+    // left looking paused, and a pause it never had is not this gate's to lift.
+    if (
+      !answers(
+        conversation.workspace.replyMode,
+        conversation.workspace.allowedNumbers,
+        conversation.contact.waId,
+      )
+    ) {
+      await this.skip(run.id, "test-mode");
       return;
     }
 

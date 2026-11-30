@@ -37,6 +37,19 @@ export interface Channel {
 }
 
 /**
+ * Who an automatic reply may reach. LIVE answers every customer; TEST answers
+ * only the numbers on the list, and everyone else waits for a person in the
+ * Inbox. Mirrors `ReplyModeView` on the server.
+ */
+export type ReplyMode = "TEST" | "LIVE";
+
+export interface ReplyModeSetting {
+  mode: ReplyMode;
+  /** Digits only, country code included — never as they were typed. */
+  allowedNumbers: string[];
+}
+
+/**
  * One account an agent may be pointed at. The same list the connection screens
  * own, read in the words the picker shows: a number, or `@handle`.
  */

@@ -24,6 +24,7 @@ import type { Agent, ChannelAccountOption } from "./types";
 import { ActivityTable } from "./components/activity-table";
 import { AgentForm } from "./components/agent-form";
 import { Playground } from "./components/playground";
+import { ReplyModeCard } from "./components/reply-mode-card";
 import { TrainingPanel } from "./components/training-panel";
 
 const nav = getNavItem("/workspace/ai");
@@ -418,6 +419,8 @@ export function AiView() {
           </Button>
         </div>
       ) : null}
+
+      <ReplyModeCard canManage={canManage} />
 
       {creating && canManage ? (
         <section className="rounded-xl border border-border bg-card p-4">

@@ -8,6 +8,7 @@ import {
   ParseUUIDPipe,
   Patch,
   Post,
+  Put,
   Query,
   UseGuards,
 } from "@nestjs/common";
@@ -23,6 +24,7 @@ import { AskAgentDto } from "./dto/ask-agent.dto";
 import { CreateAgentDto } from "./dto/create-agent.dto";
 import { ListRunsDto } from "./dto/list-runs.dto";
 import { UpdateAgentDto } from "./dto/update-agent.dto";
+import { UpdateReplyModeDto } from "./dto/update-reply-mode.dto";
 
 /**
  * The agents' HTTP surface. Nothing here sends a WhatsApp message: replies are
@@ -45,6 +47,35 @@ export class AgentsController {
   @Roles("OWNER")
   create(@CurrentUser() claims: AuthClaims, @Body() dto: CreateAgentDto) {
     return this.agents.create(claims, dto);
+  }
+
+  /**
+   * GET /api/v1/agents/reply-mode — who the AI may answer: everyone, or the
+   * numbers the owner listed.
+   *
+   * Declared above `GET :id` on purpose: routes are matched in declaration
+   * order, and `reply-mode` would otherwise be read as an agent id and fail
+   * its UUID check.
+   */
+  @Get("reply-mode")
+  replyMode(@CurrentUser() claims: AuthClaims) {
+    return this.agents.replyMode(claims);
+  }
+
+  /**
+   * PUT /api/v1/agents/reply-mode — the mode and its list, written whole.
+   *
+   * A PUT rather than a PATCH: the two fields are one decision, and a form
+   * that saved a mode without its list would either silence every customer or
+   * let a stranger through.
+   */
+  @Put("reply-mode")
+  @Roles("OWNER")
+  setReplyMode(
+    @CurrentUser() claims: AuthClaims,
+    @Body() dto: UpdateReplyModeDto,
+  ) {
+    return this.agents.setReplyMode(claims, dto);
   }
 
   /** GET /api/v1/agents/:id — the agent, its sources and recent runs. */
