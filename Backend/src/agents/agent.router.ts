@@ -1,7 +1,7 @@
 import { Injectable, Optional } from "@nestjs/common";
 
 import { PrismaService } from "../prisma/prisma.service";
-import { OpenRouter } from "./ai.openrouter";
+import { ChatModel } from "./ai.chat";
 import { normalize, tokensOf } from "./search/normalize";
 
 /**
@@ -87,7 +87,7 @@ export class AgentRouter {
   constructor(
     private readonly prisma: PrismaService,
     /** Absent on a deployment with no key: the word overlap is then the router. */
-    @Optional() private readonly ai?: OpenRouter,
+    @Optional() private readonly ai?: ChatModel,
   ) {}
 
   async choose(input: {

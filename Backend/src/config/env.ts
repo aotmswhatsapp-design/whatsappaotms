@@ -149,12 +149,30 @@ export const envSchema = z.object({
    */
   SEARCH_MIN_TRGM: z.coerce.number().min(0).max(1).default(0.5),
   /**
-   * The key that lets a model write the reply.
+   * The key that lets a model write the reply. OpenAI first: when this is set
+   * it wins over any OpenRouter key, and the vendor is chosen by which key is
+   * present rather than by a separate switch no one would remember to flip.
    *
    * Optional on purpose: with no key the reply path keeps its extractive
    * answer, so a deployment without a model still answers customers, and the
-   * suite runs without a network. The name carries an underscore after OPEN —
-   * a key under any other spelling is read by nothing and fails silently.
+   * suite runs without a network.
+   */
+  OPENAI_API_KEY: z
+    .string()
+    .min(20)
+    .optional()
+    .or(z.literal("").transform(() => undefined)),
+  OPENAI_BASE_URL: z.string().url().default("https://api.openai.com/v1"),
+  /**
+   * The reply model when an agent names none, or names one from a catalogue
+   * this deployment no longer speaks to. OpenAI ids are bare — `gpt-4o-mini` —
+   * and an OpenRouter leftover (`openai/gpt-4o`) is ignored rather than sent,
+   * because it would 404 after the latency had already been spent.
+   */
+  OPENAI_MODEL: z.string().min(3).default("gpt-4o-mini"),
+  /**
+   * OpenRouter is kept as the fallback for a deployment whose only key is the
+   * router's. It is read only when `OPENAI_API_KEY` is unset.
    */
   OPEN_ROUTER_API_KEY: z
     .string()
@@ -169,8 +187,7 @@ export const envSchema = z.object({
    * no credits: `openai/gpt-4o` and `openrouter/auto` both answer 402 there on
    * every call, which is invisible — the reply path quietly falls back to the
    * extractive answer and nobody is told why. `openrouter/free` routes across
-   * the zero-cost models and needs nothing on deposit. Once credits exist,
-   * `openai/gpt-4o` is the better default: set it here or per agent.
+   * the zero-cost models and needs nothing on deposit.
    */
   OPENROUTER_MODEL: z.string().min(3).default("openrouter/free"),
   /** Sent as HTTP-Referer. OpenRouter uses it for attribution, not for auth. */
@@ -181,15 +198,27 @@ export const envSchema = z.object({
     .or(z.literal("").transform(() => undefined)),
   OPENROUTER_SITE_NAME: z.string().min(1).default("AOTMS"),
   /**
-   * One reply's budget. Capped at 14 s because a customer waits for it behind a
-   * one-second worker tick, and the promise to the business is fifteen.
+   * One reply's budget, whichever vendor answers. Capped at 14 s because a
+   * customer waits for it behind a one-second worker tick, and the promise to
+   * the business is fifteen.
+   *
+   * Optional rather than defaulted here, so that `OPENROUTER_TIMEOUT_MS` below
+   * still decides for a deployment that only ever set that name. The fallback
+   * chain lives in `ai.chat.ts` and ends at ten seconds.
    */
+  AI_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(14_000)
+    .optional(),
+  /** The same budget under its old name, read only when `AI_TIMEOUT_MS` is unset. */
   OPENROUTER_TIMEOUT_MS: z.coerce
     .number()
     .int()
     .min(1_000)
     .max(14_000)
-    .default(10_000),
+    .optional(),
   /**
    * Private bucket for training files. Third of its kind, created on first
    * upload, and separate because a source outlives every conversation.

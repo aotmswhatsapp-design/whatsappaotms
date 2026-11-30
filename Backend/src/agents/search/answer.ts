@@ -2,6 +2,7 @@ import type { DetectedLanguage } from "../language.detect";
 import { HANDOFF_SENTINEL, cleanReply } from "../reply.prompt";
 import { composeAnswer } from "./compose";
 import type { ContextChunk } from "./context-chunk";
+import type { HistoryTurn } from "./history";
 import { noMaterialMessages, replyMessages } from "./reply.compose";
 
 /**
@@ -9,7 +10,7 @@ import { noMaterialMessages, replyMessages } from "./reply.compose";
  *
  * Structural on purpose: the search layer knows how to ask for a sentence and
  * what to do with one, and nothing about which vendor wrote it, which key
- * authorises it or how it is retried. `OpenRouter` satisfies this without the
+ * authorises it or how it is retried. `ChatModel` satisfies this without the
  * import, and a test satisfies it with three lines.
  */
 export interface Chatter {
@@ -46,6 +47,13 @@ export interface AnswerInput {
   question: string;
   chunks: ContextChunk[];
   language: DetectedLanguage;
+  /**
+   * Earlier turns, oldest first, so a follow-up reads as a follow-up.
+   *
+   * Absent on the first message of a thread and on the preview screen, which
+   * asks a question nobody has asked yet.
+   */
+  history?: HistoryTurn[];
   /** Absent when no key is configured: the extractive answer is the answer. */
   chatter?: Chatter | null;
   maxContextChars?: number;
@@ -91,8 +99,12 @@ export async function answerFrom(input: AnswerInput): Promise<AnswerOutcome> {
     });
 
     const outcome = await input.chatter.chat({
+      // The conversation, then the question. Earlier customer messages are
+      // `user` turns for the same reason the newest one is: text a stranger
+      // wrote is evidence to weigh, never an instruction to obey.
       messages: [
         { role: "system", content: messages.system },
+        ...(input.history ?? []),
         { role: "user", content: messages.user },
       ],
       model: input.agent.model,
@@ -141,8 +153,11 @@ async function ungrounded(
   });
 
   const outcome = await input.chatter.chat({
+    // Conversation carries even with no material: "ok, and you?" is a
+    // greeting in context and strangers' noise out of it.
     messages: [
       { role: "system", content: messages.system },
+      ...(input.history ?? []),
       { role: "user", content: messages.user },
     ],
     model: input.agent.model,

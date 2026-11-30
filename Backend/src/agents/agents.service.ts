@@ -18,7 +18,7 @@ import type { CreateAgentDto } from "./dto/create-agent.dto";
 import type { ListRunsDto } from "./dto/list-runs.dto";
 import type { UpdateAgentDto } from "./dto/update-agent.dto";
 import type { UpdateReplyModeDto } from "./dto/update-reply-mode.dto";
-import { OpenRouter } from "./ai.openrouter";
+import { ChatModel } from "./ai.chat";
 import { KnowledgeService, sourceView, type SourceView } from "./knowledge.service";
 import { detectLanguage } from "./language.detect";
 import {
@@ -135,7 +135,7 @@ export class AgentsService {
     private readonly retrieval: RetrievalService,
     private readonly media: MediaStorage,
     /** Absent on a deployment with no key: the extractive answer is the reply. */
-    @Optional() private readonly ai?: OpenRouter,
+    @Optional() private readonly ai?: ChatModel,
   ) {}
 
   async list(claims: AuthClaims): Promise<AgentList> {

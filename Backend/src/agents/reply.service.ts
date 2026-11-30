@@ -17,7 +17,7 @@ import { InboxSender, type SendTarget } from "../inbox/inbox.sender";
 import { windowOpen, type MessageView } from "../inbox/inbox.view";
 import { PrismaService } from "../prisma/prisma.service";
 import { AgentRouter } from "./agent.router";
-import { OpenRouter } from "./ai.openrouter";
+import { ChatModel } from "./ai.chat";
 import { DocumentsService } from "./documents/documents.service";
 import { detectLanguage, type LanguageCode } from "./language.detect";
 import { mayLift } from "./pause.lifecycle";
@@ -25,6 +25,7 @@ import { answers } from "./reply.mode";
 import { handoffLine, matchesEscalation } from "./reply.prompt";
 import { RetrievalService } from "./retrieval.service";
 import { answerFrom } from "./search/answer";
+import { HISTORY_ROWS, historyOf, type HistoryTurn } from "./search/history";
 
 /**
  * When a claim is old enough to be treated as abandoned. Answering is now
@@ -86,7 +87,7 @@ export class ReplyService {
     private readonly settings: CrmSettingsService,
     private readonly alerts: LeadAlerts,
     /** Absent on a deployment with no key: the extractive answer is the reply. */
-    @Optional() private readonly ai?: OpenRouter,
+    @Optional() private readonly ai?: ChatModel,
   ) {}
 
   /**
@@ -494,6 +495,14 @@ export class ReplyService {
         question,
       );
 
+      // Read here rather than with the conversation: it is one indexed query,
+      // and every gate above — test mode, pause, a burst, a closed window, a
+      // tap, a keyword — has already returned without needing it.
+      const history = await this.earlierTurns(
+        conversation.id,
+        row.inboundMessageId,
+      );
+
       // Two engines in one decision: the model writes the reply from the
       // material, and the business's own sentences answer when it cannot. Both
       // are cleaned, length-capped and link-stripped inside `answerFrom`, so
@@ -508,6 +517,7 @@ export class ReplyService {
         question,
         chunks,
         language,
+        history,
         chatter: this.ai,
       });
 
@@ -634,6 +644,41 @@ export class ReplyService {
     });
 
     return rows.map((row) => row.payload);
+  }
+
+  /**
+   * The last few things said in this thread, oldest first.
+   *
+   * Excludes the message being answered: it travels as the question, and a
+   * prompt that carries it twice reads as a customer repeating themselves.
+   * Deleted rows are left out — a bubble the team hid is not something the
+   * reply should keep speaking about — and so is anything with no body, which
+   * is every card menu and every brochure sent.
+   *
+   * A read that fails is no memory rather than no reply: the answer below still
+   * has the material and the question, which is what it answered with before.
+   */
+  private async earlierTurns(
+    conversationId: string,
+    currentId: string | null,
+  ): Promise<HistoryTurn[]> {
+    try {
+      const rows = await this.prisma.message.findMany({
+        where: {
+          conversationId,
+          deletedAt: null,
+          body: { not: null },
+          ...(currentId ? { id: { not: currentId } } : {}),
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        take: HISTORY_ROWS,
+        select: { direction: true, body: true },
+      });
+
+      return historyOf(rows);
+    } catch {
+      return [];
+    }
   }
 
   /**

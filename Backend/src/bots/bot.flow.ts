@@ -3,7 +3,6 @@ import {
   BODY_CHARS,
   MAX_CARD_FILES,
   MAX_CARD_IMAGES,
-  MAX_LIST_ROWS,
   TEXT_CHARS,
 } from "./bot.limits";
 import { wordsOf } from "./bot.rules";
@@ -11,12 +10,19 @@ import { wordsOf } from "./bot.rules";
 /**
  * The most cards one flow may hold.
  *
- * Not Meta's number — a flow is browsed, not sent whole. It is the list limit
- * because that is how many choices a customer can be shown at once without the
- * renderer falling back to numbered text, and a builder that lets you author a
- * flow no screen can present is a trap.
+ * Not Meta's number, because Meta has none: a flow is browsed one card at a
+ * time and a card is sent on its own, so the size of the document never reaches
+ * a customer. It used to be `MAX_LIST_ROWS`, which conflated two unrelated
+ * limits — ten is how many rows *one list message* may show, and a card with
+ * eleven buttons falls back to numbered text rather than failing. Reusing it
+ * here capped a real catalogue at ten cards and made every save past the tenth
+ * refuse, which read as "deleting a card breaks the flow".
+ *
+ * Sixty is a working ceiling, not a vendor one: a catalogue of five categories
+ * and ten models each is thirty-five cards, and a flow larger than this is one
+ * nobody can find a card in.
  */
-export const MAX_CARDS = MAX_LIST_ROWS;
+export const MAX_CARDS = 60;
 
 /**
  * A flow that exists and holds nothing.

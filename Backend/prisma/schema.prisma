@@ -995,7 +995,7 @@ model Agent {
   description       String?
   /// The instructions. Never a place for customer text: that arrives as a turn.
   systemPrompt      String   @map("system_prompt")
-  model             String   @default("gpt-5.4-mini")
+  model             String   @default("gpt-4o-mini")
   temperature       Float    @default(0.4)
   maxReplyChars     Int      @default(900) @map("max_reply_chars")
   escalateKeywords  String[] @default([]) @map("escalate_keywords")

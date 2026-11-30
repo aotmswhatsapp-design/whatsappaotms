@@ -12,7 +12,7 @@ import { AgentsRunner } from "./agents.runner";
 import { AgentsService } from "./agents.service";
 import { AgentRouter } from "./agent.router";
 import { AiController } from "./ai.controller";
-import { OpenRouter } from "./ai.openrouter";
+import { ChatModel } from "./ai.chat";
 import { DocumentsService } from "./documents/documents.service";
 import { KnowledgeController } from "./knowledge.controller";
 import { KnowledgeService } from "./knowledge.service";
@@ -43,7 +43,7 @@ import { LocalKnowledgeSearch } from "./search/local.search";
     AgentsRunner,
     LocalKnowledgeSearch,
     MediaStorage,
-    OpenRouter,
+    ChatModel,
     {
       provide: MEDIA_BUCKET,
       inject: [ConfigService],
