@@ -3,6 +3,7 @@ import { test } from "node:test";
 
 import type { BotAction, BotCard, BotButton } from "./bot.card";
 import {
+  BULLET,
   deliverCard,
   LIST_OPEN_LABEL,
   NUMBERED_HINT,
@@ -135,10 +136,10 @@ test("eleven choices cannot be structured, so they are numbered text", () => {
   );
 });
 
-test("a card asked for numbered choices writes four options into the message", () => {
+test("a card asked for bullet choices writes four options into the message", () => {
   const rendered = renderCard(
     card({
-      numberedChoices: true,
+      bulletChoices: true,
       buttons: ["Soffit", "Louvers", "Vertica", "DUO"].map((label, at) =>
         button(`b-${at}`, label),
       ),
@@ -148,15 +149,15 @@ test("a card asked for numbered choices writes four options into the message", (
   // A list is what this replaces: its rows appear only once the customer opens it.
   assert.equal(rendered.kind, "text");
   assert.match(rendered.body, /Dosa 80/, "the information still leads");
-  assert.match(rendered.body, /^1\) Soffit$/m);
-  assert.match(rendered.body, /^4\) DUO$/m);
-  assert.ok(rendered.body.includes(NUMBERED_HINT), "the customer is told how to answer");
+  assert.ok(rendered.body.includes(`${BULLET} Soffit`), "each option is its own line");
+  assert.ok(rendered.body.includes(`${BULLET} DUO`));
+  assert.doesNotMatch(rendered.body, /^\d+\)/m, "no numbers: the name is the answer");
 });
 
-test("three buttons stay buttons even when numbered choices are asked for", () => {
+test("three buttons stay buttons even when bullet choices are asked for", () => {
   const rendered = renderCard(
     card({
-      numberedChoices: true,
+      bulletChoices: true,
       buttons: ["Ceilings", "Wall Panels", "Flooring"].map((label, at) =>
         button(`b-${at}`, label),
       ),
@@ -168,10 +169,10 @@ test("three buttons stay buttons even when numbered choices are asked for", () =
   assert.equal(replyButtons(rendered).length, 3);
 });
 
-test("a button with no label takes no number the router could not honour", () => {
+test("a button with no label takes no bullet the customer could type back", () => {
   const rendered = renderCard(
     card({
-      numberedChoices: true,
+      bulletChoices: true,
       buttons: [
         button("b-blank", ""),
         button("b-soffit", "Soffit"),
@@ -183,9 +184,8 @@ test("a button with no label takes no number the router could not honour", () =>
   );
 
   assert.equal(rendered.kind, "text");
-  assert.match(rendered.body, /^1\) Soffit$/m, "the router counts shown buttons too");
-  assert.match(rendered.body, /^4\) DUO$/m);
-  assert.doesNotMatch(rendered.body, /^5\)/m);
+  assert.ok(rendered.body.includes(`${BULLET} Soffit`), "only shown buttons are printed");
+  assert.doesNotMatch(rendered.body, /•\s*$/m, "a blank label leaves no empty bullet");
 });
 
 test("the numbers on the fallback are the button order, because routing reads them back", () => {

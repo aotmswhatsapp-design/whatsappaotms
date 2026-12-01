@@ -229,21 +229,21 @@ export function CardEditor({
           <div className="mt-2 flex items-start justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-2.5 py-2.5">
             <div className="min-w-0">
               <p className="text-[12.5px] font-medium text-foreground">
-                Show every option in the message
+                Show every option as a bullet list
               </p>
               <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
                 WhatsApp hides a list behind its opener button. On, these {visible}
                 {" "}
-                options are written as numbered lines the customer reads at once,
-                and answering “3” opens the third.
+                options are written one per line, and the customer answers with
+                the name.
               </p>
             </div>
             <Switch
-              aria-label="Show every option in the message"
-              checked={card.numberedChoices === true}
+              aria-label="Show every option as a bullet list"
+              checked={card.bulletChoices === true}
               className="mt-0.5 shrink-0"
               disabled={disabled}
-              onCheckedChange={(on) => patch({ numberedChoices: on })}
+              onCheckedChange={(on) => patch({ bulletChoices: on })}
             />
           </div>
         ) : null}

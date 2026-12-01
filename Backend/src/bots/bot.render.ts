@@ -27,7 +27,7 @@ import {
  * The list step is the one the owner can refuse. A list hides its rows behind
  * an opener button, which is fine for a menu of products and wrong for a menu of
  * five categories the customer should read at once; such a card sets
- * `numberedChoices`, and takes the same numbered text the last step uses.
+ * `bulletChoices`, and gets the options as a bullet list in the body instead.
  */
 
 /** Meta's interactive payload, as the Graph call sends it. */
@@ -96,6 +96,9 @@ export const LIST_OPEN_LABEL = "More Options";
 /** Copy, not business information: the line that tells a customer how to answer. */
 export const NUMBERED_HINT = "Reply with a number.";
 
+/** Copy, not business information: the mark that begins one bulleted option. */
+export const BULLET = "•";
+
 export function renderCard(
   card: BotCard,
   /** `title` forces the text header, for a card whose pictures travel alone. */
@@ -110,12 +113,12 @@ export function renderCard(
     return { kind: "text", body: info.length > 0 ? info : card.title.trim() };
   }
 
-  // Every option in the message itself, in place of the list that would hide
-  // them. Only past three: three or fewer are reply buttons the customer can
-  // already see, and turning those into lines would take a tap away and give
-  // nothing back.
-  if (card.numberedChoices && buttons.length > MAX_BUTTONS) {
-    return { kind: "text", body: numbered(info, buttons) };
+  // Every option in the message itself, as bullets, in place of the list that
+  // would hide them. Only past three: three or fewer are reply buttons the
+  // customer can already see, and turning those into lines would take a tap
+  // away and give nothing back.
+  if (card.bulletChoices && buttons.length > MAX_BUTTONS) {
+    return { kind: "text", body: bulleted(info, buttons) };
   }
 
   const heading = headerOf(card, header);
@@ -202,6 +205,21 @@ export function numbered(info: string, buttons: BotButton[]): string {
   const parts = [info, picks.join("\n"), NUMBERED_HINT].filter(
     (part) => part.trim().length > 0,
   );
+
+  return clip(parts.join("\n\n"), TEXT_CHARS);
+}
+
+/**
+ * Every option on its own line, in the order the customer sees them.
+ *
+ * The same list as `numbered`, without the numbers: the customer answers with
+ * the name printed beside the bullet, which is what a catalogue reads like. A
+ * typed name routes by the card's own buttons, so the order still decides where
+ * each line leads even though nothing counts them.
+ */
+export function bulleted(info: string, buttons: BotButton[]): string {
+  const picks = buttons.map((button) => `${BULLET} ${fit(button.label, 80)}`);
+  const parts = [info, picks.join("\n")].filter((part) => part.trim().length > 0);
 
   return clip(parts.join("\n\n"), TEXT_CHARS);
 }

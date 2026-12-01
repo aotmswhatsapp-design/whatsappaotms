@@ -114,22 +114,21 @@ export interface BotCard {
   /** In the order the customer sees them, which is also the order they number in. */
   buttons: BotButton[];
   /**
-   * Write the options into the message itself instead of hiding them in a list.
+   * Write the options into the message itself as a bullet list, instead of
+   * hiding them in a WhatsApp list.
    *
    * Three reply buttons are the most WhatsApp shows at once, and anything past
    * that becomes a list whose rows appear only after the customer opens it with
-   * a tap. A catalogue — five categories, four collections — is often better
-   * read in one glance, so this turns those rows into numbered lines of the
-   * body and lets the customer answer "3".
-   *
-   * Nothing is stored twice: the numbers are the button order, so a typed
-   * number routes exactly like a tap on the matching button.
+   * a tap. A catalogue — five categories, four ranges — is often better read in
+   * one glance, so this writes them one per line and lets the customer answer
+   * with the name. Nothing is stored twice: the lines are the buttons, so a
+   * typed name still routes exactly like a tap.
    *
    * It cannot change a card of three or fewer, where WhatsApp already shows
    * every option. Absent on every card written before this existed, and absent
    * means the ladder in `bot.render.ts` decides.
    */
-  numberedChoices?: boolean;
+  bulletChoices?: boolean;
 }
 
 /**

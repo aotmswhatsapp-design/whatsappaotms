@@ -25,20 +25,20 @@ const flow = (cards: BotCard[]): BotFlow => ({
 /** Through JSON, the way the column stores it. */
 const stored = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
 
-test("a card keeps its numbered choices through a saved flow", () => {
-  const read = flowIn(stored(flow([card({ numberedChoices: true })])));
+test("a card keeps its bullet choices through a saved flow", () => {
+  const read = flowIn(stored(flow([card({ bulletChoices: true })])));
 
-  assert.equal(read?.cards[0].numberedChoices, true);
+  assert.equal(read?.cards[0].bulletChoices, true);
 });
 
 test("a card without the option reads back without it, so old flows are unchanged", () => {
   const read = flowIn(stored(flow([card()])));
 
-  assert.equal(read?.cards[0].numberedChoices, undefined);
+  assert.equal(read?.cards[0].bulletChoices, undefined);
 });
 
 test("the option travels with a sent card, not only with a saved one", () => {
-  const payload = snapshotOf(flow([card({ numberedChoices: true })]), "c-menu");
+  const payload = snapshotOf(flow([card({ bulletChoices: true })]), "c-menu");
 
-  assert.equal(snapshotIn(stored(payload))?.flow.cards[0].numberedChoices, true);
+  assert.equal(snapshotIn(stored(payload))?.flow.cards[0].bulletChoices, true);
 });
