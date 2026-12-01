@@ -135,6 +135,59 @@ test("eleven choices cannot be structured, so they are numbered text", () => {
   );
 });
 
+test("a card asked for numbered choices writes four options into the message", () => {
+  const rendered = renderCard(
+    card({
+      numberedChoices: true,
+      buttons: ["Soffit", "Louvers", "Vertica", "DUO"].map((label, at) =>
+        button(`b-${at}`, label),
+      ),
+    }),
+  );
+
+  // A list is what this replaces: its rows appear only once the customer opens it.
+  assert.equal(rendered.kind, "text");
+  assert.match(rendered.body, /Dosa 80/, "the information still leads");
+  assert.match(rendered.body, /^1\) Soffit$/m);
+  assert.match(rendered.body, /^4\) DUO$/m);
+  assert.ok(rendered.body.includes(NUMBERED_HINT), "the customer is told how to answer");
+});
+
+test("three buttons stay buttons even when numbered choices are asked for", () => {
+  const rendered = renderCard(
+    card({
+      numberedChoices: true,
+      buttons: ["Ceilings", "Wall Panels", "Flooring"].map((label, at) =>
+        button(`b-${at}`, label),
+      ),
+    }),
+  );
+
+  // Nothing is gained: WhatsApp already shows three, and a line takes a tap away.
+  assert.equal(rendered.kind, "buttons");
+  assert.equal(replyButtons(rendered).length, 3);
+});
+
+test("a button with no label takes no number the router could not honour", () => {
+  const rendered = renderCard(
+    card({
+      numberedChoices: true,
+      buttons: [
+        button("b-blank", ""),
+        button("b-soffit", "Soffit"),
+        button("b-louvers", "Louvers"),
+        button("b-vertica", "Vertica"),
+        button("b-duo", "DUO"),
+      ],
+    }),
+  );
+
+  assert.equal(rendered.kind, "text");
+  assert.match(rendered.body, /^1\) Soffit$/m, "the router counts shown buttons too");
+  assert.match(rendered.body, /^4\) DUO$/m);
+  assert.doesNotMatch(rendered.body, /^5\)/m);
+});
+
 test("the numbers on the fallback are the button order, because routing reads them back", () => {
   const rendered = renderCard(
     card({

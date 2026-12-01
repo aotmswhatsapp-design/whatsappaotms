@@ -130,6 +130,9 @@ function cardAt(value: unknown): BotCard | null {
     files: filesAt(card),
     info: stringAt(card.info) ?? "",
     buttons,
+    // Absent on every card written before the option existed, and absent is
+    // exactly the old behaviour: the renderer's ladder picks the shape.
+    ...(card.numberedChoices === true ? { numberedChoices: true } : {}),
   };
 }
 

@@ -4,17 +4,26 @@ import * as React from "react";
 import { Plus, Trash2 } from "lucide-react";
 
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import {
   cardLabel,
   newButton,
+  shownButtons,
   type BotAction,
   type BotActionKind,
   type BotButton,
   type BotCard,
   type BotFlow,
 } from "@/lib/bots/card";
-import { BODY_CHARS, BUTTON_TITLE, HEADER_CHARS, MAX_TAP_CARDS, TEXT_CHARS } from "@/lib/bots/limits";
+import {
+  BODY_CHARS,
+  BUTTON_TITLE,
+  HEADER_CHARS,
+  MAX_BUTTONS,
+  MAX_TAP_CARDS,
+  TEXT_CHARS,
+} from "@/lib/bots/limits";
 import { CardFileField } from "./card-file-field";
 import { CardImageField } from "./card-image-field";
 
@@ -88,6 +97,12 @@ export function CardEditor({
   }
 
   const overInfo = card.info.length > BODY_CHARS;
+
+  /**
+   * How many options the customer will actually see. A blank label is not one
+   * of them, so the toggle appears on the same count the server renders by.
+   */
+  const visible = shownButtons(card).length;
 
   return (
     <div className="space-y-4">
@@ -209,6 +224,29 @@ export function CardEditor({
             Add
           </button>
         </div>
+
+        {visible > MAX_BUTTONS ? (
+          <div className="mt-2 flex items-start justify-between gap-3 rounded-lg border border-border bg-secondary/40 px-2.5 py-2.5">
+            <div className="min-w-0">
+              <p className="text-[12.5px] font-medium text-foreground">
+                Show every option in the message
+              </p>
+              <p className="mt-0.5 text-[11px] leading-relaxed text-muted-foreground">
+                WhatsApp hides a list behind its opener button. On, these {visible}
+                {" "}
+                options are written as numbered lines the customer reads at once,
+                and answering “3” opens the third.
+              </p>
+            </div>
+            <Switch
+              aria-label="Show every option in the message"
+              checked={card.numberedChoices === true}
+              className="mt-0.5 shrink-0"
+              disabled={disabled}
+              onCheckedChange={(on) => patch({ numberedChoices: on })}
+            />
+          </div>
+        ) : null}
 
         {card.buttons.length === 0 ? (
           <p className="mt-2 rounded-lg border border-dashed border-border px-3 py-2.5 text-[11.5px] leading-relaxed text-muted-foreground">

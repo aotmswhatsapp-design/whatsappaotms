@@ -23,6 +23,11 @@ import {
  * step is therefore not an error path — a card with twelve choices has to reach
  * the customer somehow, and numbered text does, because the numbers are the same
  * order the buttons were defined in and the router turns them back into ids.
+ *
+ * The list step is the one the owner can refuse. A list hides its rows behind
+ * an opener button, which is fine for a menu of products and wrong for a menu of
+ * five categories the customer should read at once; such a card sets
+ * `numberedChoices`, and takes the same numbered text the last step uses.
  */
 
 /** Meta's interactive payload, as the Graph call sends it. */
@@ -103,6 +108,14 @@ export function renderCard(
     // The information alone. No header image: an image with nothing to tap is a
     // poster, and the customer has no way to say which part they meant.
     return { kind: "text", body: info.length > 0 ? info : card.title.trim() };
+  }
+
+  // Every option in the message itself, in place of the list that would hide
+  // them. Only past three: three or fewer are reply buttons the customer can
+  // already see, and turning those into lines would take a tap away and give
+  // nothing back.
+  if (card.numberedChoices && buttons.length > MAX_BUTTONS) {
+    return { kind: "text", body: numbered(info, buttons) };
   }
 
   const heading = headerOf(card, header);

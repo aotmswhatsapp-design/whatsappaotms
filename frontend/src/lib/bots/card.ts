@@ -90,6 +90,17 @@ export interface BotCard {
   info: string;
   /** In the order the customer sees them. */
   buttons: BotButton[];
+  /**
+   * Write the options into the message itself instead of hiding them in a list.
+   *
+   * WhatsApp shows three reply buttons, and anything past that becomes a list
+   * whose rows appear only after the customer opens it. A catalogue menu reads
+   * better in one glance, so this turns those rows into numbered lines and lets
+   * the customer answer "3". The numbers are the button order, so nothing is
+   * stored twice. It changes nothing below four options, where every button is
+   * already visible. Mirrors `Backend/src/bots/bot.card.ts`.
+   */
+  numberedChoices?: boolean;
 }
 
 /**
