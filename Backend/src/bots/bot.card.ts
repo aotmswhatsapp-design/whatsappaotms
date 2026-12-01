@@ -15,6 +15,16 @@
 export type BotAction =
   /** Show another card of the same bot. */
   | { kind: "card"; cardId: string }
+  /**
+   * Send several cards of the same bot from one tap, in this order.
+   *
+   * Not a merge: each card keeps its own pictures, files and buttons and
+   * arrives as its own message, so a category whose ranges each carry their own
+   * brochure does not cost the customer one tap per range. Merging them into a
+   * single card is the alternative, and a card is capped at ten pictures — the
+   * three ceiling ranges alone hold eleven.
+   */
+  | { kind: "cards"; cardIds: string[] }
   /** Open a URL the business owns. */
   | { kind: "link"; url: string }
   /** Stop the bot and put a person in the thread. */

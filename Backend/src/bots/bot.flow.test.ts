@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { BotAction, BotCard, BotButton, BotFlow, BotRule } from "./bot.card";
 import { emptyFlow, flowProblem, MAX_CARDS } from "./bot.flow";
-import { MAX_CARD_FILES, MAX_CARD_IMAGES } from "./bot.limits";
+import { MAX_CARD_FILES, MAX_CARD_IMAGES, MAX_TAP_CARDS } from "./bot.limits";
 
 const button = (id: string, label: string, action: BotAction): BotButton => ({
   id,
@@ -80,6 +80,86 @@ test("a button pointing at a card that was deleted is refused by name", () => {
   ]);
 
   assert.match(flowProblem(broken) ?? "", /points at a card that is not in this flow/);
+});
+
+test("a button that sends several cards is accepted", () => {
+  const accepted = flow(
+    [
+      card("c-root", [
+        button("b-all", "All ranges", { kind: "cards", cardIds: ["c-a", "c-b"] }),
+      ]),
+      card("c-a"),
+      card("c-b"),
+    ],
+    "c-root",
+  );
+
+  assert.equal(flowProblem(accepted), null);
+});
+
+test("a run of cards at the cap is accepted and one past it is refused", () => {
+  const ids = Array.from({ length: MAX_TAP_CARDS }, (_, index) => `c-${index + 1}`);
+  const all = ids.map((id) => card(id));
+
+  const atCap = flow(
+    [card("c-root", [button("b-all", "All", { kind: "cards", cardIds: ids })]), ...all],
+    "c-root",
+  );
+
+  assert.equal(flowProblem(atCap), null);
+
+  const past = flow(
+    [
+      card("c-root", [
+        button("b-all", "All", { kind: "cards", cardIds: [...ids, "c-extra"] }),
+      ]),
+      ...all,
+      card("c-extra"),
+    ],
+    "c-root",
+  );
+
+  assert.equal(
+    flowProblem(past),
+    `"c-root" sends ${MAX_TAP_CARDS + 1} cards; one button can send at most ${MAX_TAP_CARDS}.`,
+  );
+});
+
+test("a run holding a card that was deleted is refused by name", () => {
+  const broken = flow([
+    card("c-root", [
+      button("b-all", "All ranges", { kind: "cards", cardIds: ["c-a", "c-gone"] }),
+    ]),
+    card("c-a"),
+  ]);
+
+  assert.match(flowProblem(broken) ?? "", /points at a card that is not in this flow/);
+});
+
+test("a button that sends no card is refused", () => {
+  const broken = flow([
+    card("c-root", [button("b-all", "All", { kind: "cards", cardIds: [] })]),
+  ]);
+
+  assert.equal(flowProblem(broken), '"c-root" has a button that sends no card.');
+});
+
+test("a run that sends the card it sits on is refused", () => {
+  const broken = flow([
+    card("c-root", [button("b-all", "All", { kind: "cards", cardIds: ["c-a", "c-root"] })]),
+    card("c-a"),
+  ]);
+
+  assert.equal(flowProblem(broken), '"c-root" has a button that sends itself.');
+});
+
+test("a run that sends the same card twice is refused", () => {
+  const broken = flow([
+    card("c-root", [button("b-all", "All", { kind: "cards", cardIds: ["c-a", "c-a"] })]),
+    card("c-a"),
+  ]);
+
+  assert.equal(flowProblem(broken), '"c-root" sends the same card twice from one button.');
 });
 
 test("an entry card outside the flow is refused", () => {

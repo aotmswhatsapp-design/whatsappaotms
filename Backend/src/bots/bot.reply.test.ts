@@ -53,6 +53,63 @@ const cardOf = (turn: CardTurn) => {
   return turn;
 };
 
+const runOf = (turn: CardTurn) => {
+  if (turn.kind !== "cards") {
+    throw new Error(`expected a run of cards, got ${turn.kind}`);
+  }
+
+  return turn;
+};
+
+/** A category whose ranges each carry their own pictures and brochure. */
+const ranges = (): BotFlow => ({
+  id: "f-ranges",
+  rootCardId: "c-ceil",
+  rules: [],
+  cards: [
+    {
+      id: "c-ceil",
+      name: "Ceilings",
+      title: "Ceilings",
+      imageUrls: [],
+      files: [],
+      info: "Choose a range below.",
+      buttons: [
+        { id: "b-all", label: "All ranges", action: { kind: "cards", cardIds: ["c-a", "c-b"] } },
+        { id: "b-gone", label: "All ranges", action: { kind: "cards", cardIds: ["c-a", "c-gone"] } },
+      ],
+    },
+    {
+      id: "c-a",
+      name: "Innov+",
+      title: "Innov+",
+      imageUrls: [],
+      files: [],
+      info: "INNOV+ collection.",
+      buttons: [],
+    },
+    {
+      id: "c-b",
+      name: "Soffit Shades",
+      title: "Soffit Shades",
+      imageUrls: [],
+      files: [],
+      info: "Soffit panel.",
+      buttons: [],
+    },
+  ],
+});
+
+const sentFrom = (flow: BotFlow): unknown =>
+  JSON.parse(JSON.stringify(snapshotOf(flow, "c-ceil")));
+
+const tappedIn = (flow: BotFlow, buttonId: string) =>
+  cardTurn({
+    body: null,
+    payload: { tap: { id: buttonId, title: "" } },
+    outbound: [sentFrom(flow)],
+  });
+
 const asked = (patch: { body?: string | null; payload?: unknown } = {}) =>
   cardTurn({
     body: patch.body ?? null,
@@ -282,4 +339,21 @@ test("a button whose action cannot be read is dropped, not guessed at", () => {
 
   // Position 1 is the readable button: the unknown one never occupied a slot.
   assert.equal(cardOf(turn).card.id, "c-drinks");
+});
+
+test("a tap on a button that sends several cards returns them in order", () => {
+  const turn = runOf(tappedIn(ranges(), "b-all"));
+
+  assert.deepEqual(
+    turn.cards.map((card) => card.id),
+    ["c-a", "c-b"],
+  );
+  assert.equal(turn.flow.id, "f-ranges", "the flow travels with the reply");
+});
+
+test("a run that lost one of its cards says so instead of sending the rest", () => {
+  assert.deepEqual(tappedIn(ranges(), "b-gone"), {
+    kind: "say",
+    body: CARD_GONE_MESSAGE,
+  });
 });

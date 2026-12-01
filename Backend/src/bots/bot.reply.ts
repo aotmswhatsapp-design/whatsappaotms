@@ -1,5 +1,5 @@
 import type { BotCard, BotFlow } from "./bot.card";
-import { buttonWith, routeTap, targetOf } from "./bot.route";
+import { buttonWith, routeTap, targetOf, targetsOf } from "./bot.route";
 import { snapshotIn } from "./bot.snapshot";
 import { readTap, type TapEvidence } from "./bot.tap";
 
@@ -19,7 +19,9 @@ export type CardTurn =
   | { kind: "none" }
   | { kind: "say"; body: string }
   | { kind: "handoff" }
-  | { kind: "card"; flow: BotFlow; card: BotCard };
+  | { kind: "card"; flow: BotFlow; card: BotCard }
+  /** Several cards, in the order the owner chose. Never empty. */
+  | { kind: "cards"; flow: BotFlow; cards: [BotCard, ...BotCard[]] };
 
 export function cardTurn(input: {
   /** The message as the thread shows it: the tapped title, or what was typed. */
@@ -120,6 +122,16 @@ function effect(flow: BotFlow, card: BotCard, tap: TapEvidence): CardTurn {
       // change: the card they are looking at is still the one they tapped.
       return next
         ? { kind: "card", flow, card: next }
+        : { kind: "say", body: CARD_GONE_MESSAGE };
+    }
+    case "cards": {
+      const next = targetsOf(flow.cards, action);
+
+      // One missing card refuses the run rather than shortening it: a tap that
+      // sends two of three ranges looks like a catalogue with a hole in it, and
+      // nobody would report it.
+      return next
+        ? { kind: "cards", flow, cards: next }
         : { kind: "say", body: CARD_GONE_MESSAGE };
     }
     case "link":

@@ -14,7 +14,7 @@ import {
   type BotCard,
   type BotFlow,
 } from "@/lib/bots/card";
-import { BODY_CHARS, BUTTON_TITLE, HEADER_CHARS, TEXT_CHARS } from "@/lib/bots/limits";
+import { BODY_CHARS, BUTTON_TITLE, HEADER_CHARS, MAX_TAP_CARDS, TEXT_CHARS } from "@/lib/bots/limits";
 import { CardFileField } from "./card-file-field";
 import { CardImageField } from "./card-image-field";
 
@@ -23,6 +23,7 @@ const FIELD =
 
 const KIND_LABEL: Record<BotActionKind, string> = {
   card: "Open another card",
+  cards: "Send several cards",
   link: "Open a link",
   handoff: "Hand off to a person",
   text: "Answer with a sentence",
@@ -75,11 +76,13 @@ export function CardEditor({
     const action: BotAction =
       kind === "card"
         ? { kind, cardId: otherCards[0]?.id ?? "" }
-        : kind === "link"
-          ? { kind, url: "" }
-          : kind === "text"
-            ? { kind, body: "" }
-            : { kind: "handoff" };
+        : kind === "cards"
+          ? { kind, cardIds: otherCards[0] ? [otherCards[0].id] : [] }
+          : kind === "link"
+            ? { kind, url: "" }
+            : kind === "text"
+              ? { kind, body: "" }
+              : { kind: "handoff" };
 
     patchButton(button.id, { action });
   }
@@ -296,6 +299,17 @@ export function CardEditor({
                   </label>
                 ) : null}
 
+                {button.action.kind === "cards" ? (
+                  <CardsAction
+                    action={button.action}
+                    cards={otherCards}
+                    disabled={disabled}
+                    onChange={(cardIds) =>
+                      patchButton(button.id, { action: { kind: "cards", cardIds } })
+                    }
+                  />
+                ) : null}
+
                 {button.action.kind === "link" ? (
                   <label className="min-w-0">
                     <span className="sr-only">The address</span>
@@ -358,6 +372,76 @@ export function CardEditor({
           Remove card
         </button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Which cards a button sends, and in what order.
+ *
+ * Checkboxes rather than a multi-select, because the order is the order of the
+ * card list and a second control that also reordered would be a second card
+ * list. Ticking a box is therefore appending to the run in list order, which is
+ * the order the customer receives them.
+ */
+function CardsAction({
+  action,
+  cards,
+  disabled,
+  onChange,
+}: {
+  action: Extract<BotAction, { kind: "cards" }>;
+  cards: BotCard[];
+  disabled: boolean;
+  onChange: (cardIds: string[]) => void;
+}) {
+  const chosen = new Set(action.cardIds);
+  const full = action.cardIds.length >= MAX_TAP_CARDS;
+
+  function toggle(cardId: string, on: boolean): void {
+    onChange(
+      cards
+        .map((card) => card.id)
+        .filter((id) => (id === cardId ? on : chosen.has(id))),
+    );
+  }
+
+  if (cards.length === 0) {
+    return (
+      <p className="min-w-0 text-[11.5px] text-muted-foreground">
+        Add another card first.
+      </p>
+    );
+  }
+
+  return (
+    <div className="min-w-0 space-y-1.5">
+      <p className="text-[11px] leading-relaxed text-muted-foreground">
+        Each card arrives on its own, with its own pictures and files, up to{" "}
+        {MAX_TAP_CARDS} of them.
+      </p>
+      <ul className="space-y-1">
+        {cards.map((row) => {
+          const on = chosen.has(row.id);
+
+          return (
+            <li key={row.id}>
+              <label className="flex items-center gap-2 text-[12.5px] text-foreground">
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={disabled || (full && !on)}
+                  onChange={(event) => toggle(row.id, event.target.checked)}
+                />
+                <span className="truncate">{cardLabel(row)}</span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+      {action.cardIds.length === 0 ? (
+        <p className="text-[11px] text-destructive">Choose at least one card.</p>
+      ) : null}
     </div>
   );
 }

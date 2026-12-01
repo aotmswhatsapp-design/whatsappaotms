@@ -226,7 +226,7 @@ function buttonAt(value: unknown): BotButton | null {
   return { id, label, action };
 }
 
-/** Only the four actions the router can produce; anything else is dropped. */
+/** Only the five actions the router can produce; anything else is dropped. */
 function actionAt(value: unknown): BotAction | null {
   const action = objectAt(value);
 
@@ -234,6 +234,15 @@ function actionAt(value: unknown): BotAction | null {
     case "card": {
       const cardId = stringAt(action?.cardId);
       return cardId ? { kind: "card", cardId } : null;
+    }
+    case "cards": {
+      // An empty run is dropped rather than stored: a button that sends
+      // nothing is not a button, and saving refuses one anyway.
+      const cardIds = (Array.isArray(action?.cardIds) ? (action.cardIds as unknown[]) : [])
+        .map(stringAt)
+        .filter((id): id is string => id !== null);
+
+      return cardIds.length > 0 ? { kind: "cards", cardIds } : null;
     }
     case "link": {
       const url = stringAt(action?.url);

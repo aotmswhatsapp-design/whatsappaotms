@@ -13,6 +13,13 @@
 export type BotAction =
   /** Show another card of the same bot. */
   | { kind: "card"; cardId: string }
+  /**
+   * Send several cards of the same bot from one tap, in this order.
+   *
+   * Not a merge: each card keeps its own pictures, files and buttons and
+   * arrives as its own message. Mirrors `Backend/src/bots/bot.card.ts`.
+   */
+  | { kind: "cards"; cardIds: string[] }
   /** Open a URL the business owns. */
   | { kind: "link"; url: string }
   /** Stop the bot and put a person in the thread. */
@@ -282,15 +289,18 @@ export function shiftImpact(
     const leaves = moving.has(card.id);
 
     for (const button of card.buttons) {
-      if (button.action.kind !== "card") continue;
+      const opens = opensInto(button.action);
 
-      const opens = moving.has(button.action.cardId);
+      if (opens.length === 0) continue;
 
-      // A button on a card that stays, opening a card that leaves, is the
-      // source's repair. A button on a card that leaves, opening a card that
-      // stays, is the target's — the same pair of facts, two sides.
-      if (leaves && !opens) impact.targetButtons += 1;
-      if (!leaves && opens) impact.sourceButtons += 1;
+      // A card that leaves and cannot take everything with it: a single card
+      // whose target stayed, or a run with one card staying behind. Both hand
+      // off, because a run is sent whole or not at all.
+      // A card that stays and loses every card a button could open: a single
+      // target that leaves, or a run whose cards all leave. A run that keeps
+      // one of them is shortened instead, which the server does silently.
+      if (leaves && opens.some((id) => !moving.has(id))) impact.targetButtons += 1;
+      if (!leaves && opens.every((id) => moving.has(id))) impact.sourceButtons += 1;
     }
   }
 
@@ -310,6 +320,18 @@ export function actionSummary(action: BotAction, flow: BotFlow): string {
       const target = flow.cards.find((card) => card.id === action.cardId);
       return target ? `Open ${cardLabel(target)}` : "Open a card that was removed";
     }
+    case "cards": {
+      const named = namedCards(action, flow);
+      const only = named[0];
+
+      // Counted from the ids, not from the cards that still resolve: a run with
+      // a hole in it is exactly what the owner needs to see.
+      if (named.length === 1 && only && action.cardIds.length === 1) {
+        return `Send ${cardLabel(only)}`;
+      }
+
+      return `Send ${action.cardIds.length} cards`;
+    }
     case "link":
       return action.url.trim() || "Open a link";
     case "handoff":
@@ -317,4 +339,49 @@ export function actionSummary(action: BotAction, flow: BotFlow): string {
     case "text":
       return "Answer with a sentence";
   }
+}
+
+/**
+ * The cards a "send several" action names, in order, as the flow holds them
+ * now. An id the flow no longer has is dropped: saving refuses a run with a
+ * hole in it, so the editor has to show one as missing rather than pad it.
+ */
+export function namedCards(action: BotAction, flow: BotFlow): BotCard[] {
+  if (action.kind !== "cards") return [];
+
+  const byId = new Map(flow.cards.map((card) => [card.id, card]));
+
+  return action.cardIds
+    .map((id) => byId.get(id))
+    .filter((card): card is BotCard => card !== undefined);
+}
+
+/** The cards an action of either pointing kind opens, in order. */
+function opensInto(action: BotAction): string[] {
+  if (action.kind === "card") return [action.cardId];
+
+  return action.kind === "cards" ? action.cardIds : [];
+}
+
+/**
+ * The action re-pointed away from a card that has just been deleted, or null
+ * when it did not point at that card.
+ *
+ * A single `card` becomes a handoff: its target is gone and there is nothing
+ * left to open. A run keeps the cards that survive, and only hands off when
+ * every one of them has gone — the same repair the server makes when a card is
+ * shifted to another bot.
+ */
+export function withoutCard(action: BotAction, cardId: string): BotAction | null {
+  if (action.kind === "card") {
+    return action.cardId === cardId ? { kind: "handoff" } : null;
+  }
+
+  if (action.kind !== "cards") return null;
+
+  const kept = action.cardIds.filter((id) => id !== cardId);
+
+  if (kept.length === action.cardIds.length) return null;
+
+  return kept.length === 0 ? { kind: "handoff" } : { kind: "cards", cardIds: kept };
 }

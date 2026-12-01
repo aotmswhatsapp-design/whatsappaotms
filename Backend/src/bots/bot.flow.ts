@@ -1,8 +1,9 @@
-import type { BotCard, BotFlow, BotRule } from "./bot.card";
+import type { BotAction, BotCard, BotFlow, BotRule } from "./bot.card";
 import {
   BODY_CHARS,
   MAX_CARD_FILES,
   MAX_CARD_IMAGES,
+  MAX_TAP_CARDS,
   TEXT_CHARS,
 } from "./bot.limits";
 import { wordsOf } from "./bot.rules";
@@ -180,21 +181,77 @@ function cardProblem(card: BotCard, cardIds: Set<string>): string | null {
 
     buttonIds.add(button.id);
 
-    if (button.action.kind === "card" && !cardIds.has(button.action.cardId)) {
+    const problem = actionProblem(button.action, card, cardIds, named);
+
+    if (problem) return problem;
+  }
+
+  return null;
+}
+
+/**
+ * What is wrong with this button's action, if anything.
+ *
+ * One function for every kind, because a `cards` run has to answer the same
+ * questions a single `card` does — is the target here, does it point back at
+ * this card — plus its own: an empty run sends nothing, a run past the cap
+ * turns one tap into a broadcast, and the same card twice is a duplicate.
+ */
+function actionProblem(
+  action: BotAction,
+  card: BotCard,
+  cardIds: Set<string>,
+  named: string,
+): string | null {
+  if (action.kind === "card") {
+    if (!cardIds.has(action.cardId)) {
       return `"${named}" points at a card that is not in this flow.`;
     }
 
-    if (
-      button.action.kind === "card" &&
-      // A card that only opens itself is a loop with no way out.
-      button.action.cardId === card.id
-    ) {
+    // A card that only opens itself is a loop with no way out.
+    if (action.cardId === card.id) {
       return `"${named}" has a button that opens itself.`;
     }
 
-    if (button.action.kind === "text" && button.action.body.length > TEXT_CHARS) {
-      return `A fixed reply on "${named}" is longer than ${TEXT_CHARS} characters.`;
+    return null;
+  }
+
+  if (action.kind === "cards") {
+    if (action.cardIds.length === 0) {
+      return `"${named}" has a button that sends no card.`;
     }
+
+    if (action.cardIds.length > MAX_TAP_CARDS) {
+      return `"${named}" sends ${action.cardIds.length} cards; one button can send at most ${MAX_TAP_CARDS}.`;
+    }
+
+    const sent = new Set<string>();
+
+    for (const id of action.cardIds) {
+      if (!cardIds.has(id)) {
+        return `"${named}" points at a card that is not in this flow.`;
+      }
+
+      // The same card twice is a duplicate the customer reads as one more
+      // range, so it is refused rather than silently de-duplicated.
+      if (sent.has(id)) {
+        return `"${named}" sends the same card twice from one button.`;
+      }
+
+      // The card this button sits on would arrive again as the next thing the
+      // customer sees, which is the same trap as a self-opening button.
+      if (id === card.id) {
+        return `"${named}" has a button that sends itself.`;
+      }
+
+      sent.add(id);
+    }
+
+    return null;
+  }
+
+  if (action.kind === "text" && action.body.length > TEXT_CHARS) {
+    return `A fixed reply on "${named}" is longer than ${TEXT_CHARS} characters.`;
   }
 
   return null;

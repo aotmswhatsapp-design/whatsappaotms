@@ -338,3 +338,81 @@ test("a fresh id that is already in use is skipped", () => {
 
   assert.equal(outcome.target.cards[1]?.id, "exhausted");
 });
+
+/** A category whose one button sends a run of ranges. */
+const category = (runIds: string[]) =>
+  card("c-ceil", [button("b-all", "All ranges", { kind: "cards", cardIds: runIds })]);
+
+test("a run between two shifted cards follows them, by the new ids", () => {
+  const outcome = shift({
+    source: flow("agent-1", [category(["c-a", "c-b"]), card("c-a"), card("c-b")]),
+    cardIds: ["c-ceil", "c-a", "c-b"],
+  });
+
+  assert.ok(outcome.ok);
+  if (!outcome.ok) return;
+
+  assert.deepEqual(outcome.target.cards[0]?.buttons[0]?.action, {
+    kind: "cards",
+    cardIds: ["new-2", "new-3"],
+  });
+  assert.equal(outcome.repairs.targetButtons, 0);
+});
+
+test("a run that loses one of its cards to the other bot hands off", () => {
+  const outcome = shift({
+    source: flow("agent-1", [category(["c-a", "c-b"]), card("c-a"), card("c-b")]),
+    cardIds: ["c-ceil", "c-a"],
+  });
+
+  assert.ok(outcome.ok);
+  if (!outcome.ok) return;
+
+  assert.deepEqual(outcome.target.cards[0]?.buttons[0]?.action, { kind: "handoff" });
+  assert.equal(outcome.repairs.targetButtons, 1);
+});
+
+test("a run on a card left behind keeps the ranges that stayed", () => {
+  const outcome = shift({
+    source: flow("agent-1", [category(["c-a", "c-b"]), card("c-a"), card("c-b")]),
+    cardIds: ["c-b"],
+  });
+
+  assert.ok(outcome.ok);
+  if (!outcome.ok) return;
+
+  assert.deepEqual(outcome.source.cards[0]?.buttons[0]?.action, {
+    kind: "cards",
+    cardIds: ["c-a"],
+  });
+  assert.equal(outcome.repairs.sourceButtons, 0);
+});
+
+test("a run that loses every card it sends hands off", () => {
+  const outcome = shift({
+    source: flow("agent-1", [category(["c-a"]), card("c-a")]),
+    cardIds: ["c-a"],
+  });
+
+  assert.ok(outcome.ok);
+  if (!outcome.ok) return;
+
+  assert.deepEqual(outcome.source.cards[0]?.buttons[0]?.action, { kind: "handoff" });
+  assert.equal(outcome.repairs.sourceButtons, 1);
+});
+
+test("a copy leaves the run on the source card exactly as it was", () => {
+  const outcome = shift({
+    source: flow("agent-1", [category(["c-a", "c-b"]), card("c-a"), card("c-b")]),
+    cardIds: ["c-a", "c-b"],
+    mode: "copy",
+  });
+
+  assert.ok(outcome.ok);
+  if (!outcome.ok) return;
+
+  assert.deepEqual(outcome.source.cards[0]?.buttons[0]?.action, {
+    kind: "cards",
+    cardIds: ["c-a", "c-b"],
+  });
+});

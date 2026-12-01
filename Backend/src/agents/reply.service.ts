@@ -887,26 +887,9 @@ export class ReplyService {
     }
 
     try {
-      // A card can leave as several messages — its pictures go first — but the
-      // run records the card itself: that is the message the agent wrote and
-      // the one a customer's tap will answer.
-      const sent: MessageView =
-        turn.kind === "say"
-          ? await this.sender.text({
-              ...target,
-              body: turn.body,
-              quote: null,
-              agentId,
-            })
-          : (
-              await this.sender.interactive({
-                ...target,
-                flow: turn.flow,
-                card: turn.card,
-                quote: null,
-                agentId,
-              })
-            ).message;
+      // A tap can ask for several cards — a category whose ranges each carry
+      // their own brochure — so what goes on the wire is decided in one place.
+      const sent = await this.deliver(target, agentId, turn);
 
       await this.prisma.agentRun.update({
         where: { id: runId },
@@ -936,6 +919,60 @@ export class ReplyService {
         { usage: { latencyMs: Date.now() - started }, note: sentenceOf(error), language },
       );
     }
+  }
+
+  /**
+   * What a turn puts on the wire, and the message the run records.
+   *
+   * A card can leave as several messages — its files, then its pictures, then
+   * the card — so "the message we sent" is the card's own, not the first
+   * bubble. A run of cards is sent in the order the owner chose and recorded as
+   * the last one: that is the copy the customer's next tap is nearest to.
+   */
+  private async deliver(
+    target: SendTarget,
+    agentId: string,
+    /* A handoff is answered before this: it pauses the thread, it sends nothing. */
+    turn: Extract<CardTurn, { kind: "say" | "card" | "cards" }>,
+  ): Promise<MessageView> {
+    if (turn.kind === "say") {
+      return this.sender.text({ ...target, body: turn.body, quote: null, agentId });
+    }
+
+    if (turn.kind === "card") {
+      return this.sendCard(target, agentId, turn.flow, turn.card);
+    }
+
+    const [first, ...rest] = turn.cards;
+
+    let last = await this.sendCard(target, agentId, turn.flow, first);
+
+    // Sequential on purpose: the order carries meaning, and Meta would
+    // re-order two sends made at once. Each snapshot holds the whole flow, so a
+    // tap under the first card still routes after the last one arrives.
+    for (const card of rest) {
+      last = await this.sendCard(target, agentId, turn.flow, card);
+    }
+
+    return last;
+  }
+
+  /** One card, however many messages it takes. */
+  private async sendCard(
+    target: SendTarget,
+    agentId: string,
+    flow: BotFlow,
+    card: BotCard,
+  ): Promise<MessageView> {
+    const { message } = await this.sender.interactive({
+      ...target,
+      flow,
+      card,
+      quote: null,
+      agentId,
+    });
+
+    return message;
   }
 
   /**

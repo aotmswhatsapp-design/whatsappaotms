@@ -1,4 +1,4 @@
-import type { BotCard, BotButton, BotFlow } from "./bot.card";
+import type { BotAction, BotCard, BotButton, BotFlow } from "./bot.card";
 import { MAX_CARDS } from "./bot.flow";
 
 /**
@@ -15,7 +15,9 @@ import { MAX_CARDS } from "./bot.flow";
  *
  * - A button whose card stays behind becomes a handoff. The card is not in this
  *   flow any more, and a `card` action may not point outside it. Handing off is
- *   the one landing that cannot be wrong.
+ *   the one landing that cannot be wrong. A button that sends a run of cards is
+ *   the exception: the cards still in the flow survive, and only a run left
+ *   with nothing hands off.
  * - A keyword rule whose card leaves is removed, not disabled. The stored shape
  *   has no rule without a card (`replyCardId` is not nullable, and a rule that
  *   replies with nothing can never answer), and re-pointing it at some other
@@ -116,13 +118,9 @@ export function shiftCards(input: ShiftInput): ShiftOutcome {
     ...card,
     id: renamed.get(card.id) ?? card.id,
     buttons: card.buttons.map((button) => {
-      if (button.action.kind !== "card") return button;
+      const action = remap(button.action, renamed);
 
-      const moved = renamed.get(button.action.cardId);
-
-      if (moved) {
-        return retarget(button, { kind: "card", cardId: moved });
-      }
+      if (action) return retarget(button, action);
 
       repairs.targetButtons += 1;
 
@@ -167,9 +165,9 @@ export function shiftCards(input: ShiftInput): ShiftOutcome {
       .map((card) => ({
         ...card,
         buttons: card.buttons.map((button) => {
-          if (button.action.kind !== "card" || !leaving.has(button.action.cardId)) {
-            return button;
-          }
+          const action = narrow(button.action, leaving);
+
+          if (action) return retarget(button, action);
 
           repairs.sourceButtons += 1;
 
@@ -191,4 +189,54 @@ export function shiftCards(input: ShiftInput): ShiftOutcome {
 /** The same button with a different action, so nothing else about it moves. */
 function retarget(button: BotButton, action: BotButton["action"]): BotButton {
   return { ...button, action };
+}
+
+/**
+ * The action of a button on a shifted card, re-pointed at the ids its cards
+ * hold in the target flow. Null when the action cannot be honoured there.
+ *
+ * A `cards` run is all-or-nothing here for the same reason it is in the
+ * router: a run that quietly lost one card is a promise broken where nobody
+ * looks, and a handoff is at least visible.
+ */
+function remap(action: BotAction, renamed: Map<string, string>): BotAction | null {
+  if (action.kind === "card") {
+    const moved = renamed.get(action.cardId);
+
+    return moved ? { kind: "card", cardId: moved } : null;
+  }
+
+  if (action.kind !== "cards") return action;
+
+  const moved: string[] = [];
+
+  for (const id of action.cardIds) {
+    const next = renamed.get(id);
+
+    if (!next) return null;
+
+    moved.push(next);
+  }
+
+  return { kind: "cards", cardIds: moved };
+}
+
+/**
+ * The action of a button on a card left behind, with the cards that left taken
+ * out of it. Null when nothing it could do is left.
+ *
+ * A single `card` that left has nothing to offer. A run keeps its survivors,
+ * because one range the customer can still open is not a broken button — the
+ * owner asked for the other card to go to another bot, and it did.
+ */
+function narrow(action: BotAction, leaving: Set<string>): BotAction | null {
+  if (action.kind === "card") {
+    return leaving.has(action.cardId) ? null : action;
+  }
+
+  if (action.kind !== "cards") return action;
+
+  const kept = action.cardIds.filter((id) => !leaving.has(id));
+
+  return kept.length === 0 ? null : { kind: "cards", cardIds: kept };
 }

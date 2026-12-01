@@ -10,6 +10,15 @@
 export const MAX_BUTTONS = 3;
 export const BUTTON_TITLE = 20;
 
+/**
+ * How many cards one button may send.
+ *
+ * Each card is at least one message, and a card with pictures is several, so
+ * this is the cap on what a single tap can cost a customer's thread. Five is
+ * one category's worth of ranges; beyond that a tap is a broadcast.
+ */
+export const MAX_TAP_CARDS = 5;
+
 /** A list message: ten rows across all sections, and each row has two lines. */
 export const MAX_LIST_ROWS = 10;
 export const LIST_ROW_TITLE = 24;

@@ -30,7 +30,7 @@ import {
   newRule,
   reorderCards,
   shiftImpact,
-  type BotAction,
+  withoutCard,
   type BotCard,
   type BotFlow,
   type BotRule,
@@ -370,10 +370,9 @@ export function ChatbotView() {
         .map((card) => ({
           ...card,
           buttons: card.buttons.map((button) => {
-            const action: BotAction | null =
-              button.action.kind === "card" && button.action.cardId === id
-                ? { kind: "handoff" }
-                : null;
+            // A run of cards loses this one and keeps the rest; only a button
+            // left with nothing to send hands off.
+            const action = withoutCard(button.action, id);
 
             return action ? { ...button, action } : button;
           }),

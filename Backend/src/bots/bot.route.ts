@@ -60,3 +60,32 @@ export function targetOf(
 
   return cards.find((card) => card.id === action.cardId) ?? null;
 }
+
+/**
+ * Every card a `cards` action sends, in order, or null when even one is gone.
+ *
+ * All-or-nothing on purpose. A tap that sends two of the three ranges it
+ * promised reads as a catalogue with a product missing, and the owner would
+ * never learn it happened; a refused tap answers "that option is no longer
+ * available" and someone fixes it.
+ */
+export function targetsOf(
+  cards: BotCard[],
+  action: BotAction,
+): [BotCard, ...BotCard[]] | null {
+  if (action.kind !== "cards") return null;
+
+  const found: BotCard[] = [];
+
+  for (const id of action.cardIds) {
+    const card = cards.find((row) => row.id === id);
+
+    if (!card) return null;
+
+    found.push(card);
+  }
+
+  const [first, ...rest] = found;
+
+  return first ? [first, ...rest] : null;
+}

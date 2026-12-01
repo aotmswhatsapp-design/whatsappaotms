@@ -11,6 +11,9 @@
 /** Reply buttons in one message. More become a list, and past ten, numbered text. */
 export const MAX_BUTTONS = 3;
 
+/** Cards one button may send. Each is at least one message of its own. */
+export const MAX_TAP_CARDS = 5;
+
 /** One button title, on one line. */
 export const BUTTON_TITLE = 20;
 
