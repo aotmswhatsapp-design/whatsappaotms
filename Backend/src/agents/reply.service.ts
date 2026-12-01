@@ -564,6 +564,24 @@ export class ReplyService {
       // it speaks to the question. One fixed line in the customer's own
       // language, a paused thread, and a place in the team's queue.
       if (!answer.ok) {
+        // A picture, a video or a file that answered nothing is a design the
+        // customer showed without naming. "Is this model available" typed
+        // under a photograph is exactly that, and the useful reply is the
+        // question back rather than a handoff: what they type next, "DURA+",
+        // is a keyword like any other, and its card carries the media.
+        if (showsProduct(inbound?.kind)) {
+          await this.askForProduct(
+            run.id,
+            conversation.id,
+            target,
+            agent.id,
+            row.inboundMessageId,
+            started,
+            language.code,
+          );
+          return;
+        }
+
         await this.handoff(
           run.id,
           conversation.id,
@@ -774,7 +792,8 @@ export class ReplyService {
    *
    * The language is the last thing *they* typed: a photo carries no script of
    * its own, and a thread with nothing said in it falls back to the business's
-   * own language, exactly as every other fixed line does.
+   * own language, exactly as every other fixed line does. A caller that has
+   * already read the language passes it, so a caption is not measured twice.
    *
    * Sent through `act`, so a refused send ends in a handoff rather than in
    * silence — a customer whose picture went unanswered is a person's work.
@@ -786,19 +805,24 @@ export class ReplyService {
     agentId: string,
     currentId: string | null,
     started: number,
+    given?: LanguageCode,
   ): Promise<void> {
-    const spoken = await this.earlierTurns(conversationId, currentId);
-    const last = spoken.filter((turn) => turn.role === "user").at(-1);
-    const language = detectLanguage(last?.content ?? "");
+    let code = given;
+
+    if (!code) {
+      const spoken = await this.earlierTurns(conversationId, currentId);
+      const last = spoken.filter((turn) => turn.role === "user").at(-1);
+      code = detectLanguage(last?.content ?? "").code;
+    }
 
     await this.act(
       runId,
       conversationId,
       target,
       agentId,
-      { kind: "say", body: productAskLine(language.code) },
+      { kind: "say", body: productAskLine(code) },
       started,
-      language.code,
+      code,
     );
   }
 
