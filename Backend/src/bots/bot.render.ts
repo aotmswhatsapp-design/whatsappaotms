@@ -86,7 +86,7 @@ export function deliverCard(card: BotCard): CardDelivery {
 }
 
 /** Copy, not business information: this is the label on the list's opener. */
-export const LIST_OPEN_LABEL = "See options";
+export const LIST_OPEN_LABEL = "More Options";
 
 /** Copy, not business information: the line that tells a customer how to answer. */
 export const NUMBERED_HINT = "Reply with a number.";

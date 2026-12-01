@@ -67,7 +67,7 @@ function shapeSentence(card: BotCard): string {
     case "buttons":
       return `Arrives with ${buttons} reply ${buttons === 1 ? "button" : "buttons"}.`;
     case "list":
-      return `Arrives as a list: WhatsApp allows ${MAX_BUTTONS} buttons, so ${buttons} choices become one "See options" list.`;
+      return `Arrives as a list: WhatsApp allows ${MAX_BUTTONS} buttons, so ${buttons} choices become one "More Options" list.`;
     case "numbered":
       return `Arrives as numbered text: a list holds ${MAX_LIST_ROWS} rows, and the customer answers with a number.`;
   }
@@ -383,7 +383,7 @@ export function BotCardBody({
       {shape === "list" ? (
         <div className="border-t border-black/10 p-2">
           <div className="rounded-full border border-[#111b21]/45 px-2.5 py-1.5 text-center text-[12px] leading-tight font-normal text-[#111b21]">
-            See options
+            More Options
           </div>
         </div>
       ) : null}
