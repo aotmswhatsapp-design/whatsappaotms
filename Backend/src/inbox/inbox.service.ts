@@ -24,6 +24,7 @@ import type { SendReactionDto } from "./dto/send-reaction.dto";
 import type { SendTemplateDto } from "./dto/send-template.dto";
 import type { SendTextDto } from "./dto/send-text.dto";
 import type { UpdateConversationDto } from "./dto/update-conversation.dto";
+import { afterAnchor, pageAnchor, pageCursor } from "./inbox.page";
 import {
   InboxSender,
   type AccountCredentials,
@@ -115,10 +116,11 @@ export class InboxService {
     private readonly templatePhotos: TemplatePhoto,
   ) {}
 
-  async list(
-    claims: AuthClaims,
-    query: ListConversationsDto,
-  ): Promise<{ conversations: ConversationView[] }> {
+  async list(claims: AuthClaims, query: ListConversationsDto): Promise<{
+    conversations: ConversationView[];
+    /** Where the next page starts; null when this page is the last one. */
+    nextCursor: string | null;
+  }> {
     const { workspaceId, userId, role } = await this.workspaces.primaryFor(
       claims,
     );
@@ -171,20 +173,50 @@ export class InboxService {
       ];
     }
 
+    // Each rule that narrows the queue is a clause of its own, because the
+    // search above already owns the top-level `OR`: Prisma ANDs the array with
+    // it, so a term narrows the queue and none of these can widen it back out.
+    const narrows: Prisma.ConversationWhereInput[] = [];
+
     // An Agent works a queue, not the whole archive: their own threads plus the
     // ones nobody has picked up. Manager and Admin read every conversation.
-    // Prisma ANDs a top-level `AND` with the search's top-level `OR`, so a
-    // search term narrows the queue and can never widen it back out.
-    if (role === "AGENT") where.AND = [agentQueue(userId)];
+    if (role === "AGENT") narrows.push(agentQueue(userId));
 
+    // A cursor continues the queue where the page before it stopped. A
+    // malformed one is refused rather than answered with the first page again,
+    // which would read on screen as the list jumping back to the top.
+    if (query.cursor) {
+      const anchor = pageAnchor(query.cursor);
+
+      if (!anchor) throw new BadRequestException("Unknown page cursor.");
+
+      narrows.push(afterAnchor(anchor));
+    }
+
+    if (narrows.length > 0) where.AND = narrows;
+
+    const page = query.take ?? 50;
+
+    // One row past the page is how we know another exists, without a second
+    // count over the same scope — which, on a filter the queue does not index
+    // as a whole, would cost more than the page itself.
     const rows = await this.prisma.conversation.findMany({
       where,
       orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }],
-      take: query.take ?? 50,
+      take: page + 1,
       select: CONVERSATION_SELECT,
     });
 
-    return { conversations: rows.map(conversationView) };
+    const shown = rows.slice(0, page);
+    const last = shown[shown.length - 1];
+
+    return {
+      conversations: shown.map(conversationView),
+      nextCursor:
+        rows.length > page && last
+          ? pageCursor(last.lastMessageAt, last.id)
+          : null,
+    };
   }
 
   async summary(claims: AuthClaims): Promise<SummaryPayload> {

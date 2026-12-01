@@ -70,6 +70,12 @@ export function InboxView({
 
   const [booted, setBooted] = React.useState(false);
   const [listLoading, setListLoading] = React.useState(true);
+  const [loadingMore, setLoadingMore] = React.useState(false);
+  /**
+   * Where the loaded queue currently ends, as the server's own token. Null
+   * means every page has been read and the list has nothing left to ask for.
+   */
+  const [nextCursor, setNextCursor] = React.useState<string | null>(null);
   const [threadLoading, setThreadLoading] = React.useState(
     initialConversationId !== undefined,
   );
@@ -86,6 +92,16 @@ export function InboxView({
   React.useEffect(() => {
     filtersRef.current = filters;
   }, [filters]);
+
+  /**
+   * The cursor the next page starts from. A ref as well as state because a
+   * scroll can ask twice before an answer lands, and reading the state there
+   * would hand the same cursor to both pages.
+   */
+  const cursorRef = React.useRef<string | null>(null);
+
+  /** One page at a time, however hard the list is scrolled. */
+  const loadingMoreRef = React.useRef(false);
 
   /**
    * The bubbles this agent hid, by id. The server already leaves them out, but
@@ -142,19 +158,20 @@ export function InboxView({
   }, []);
 
   const refreshList = React.useCallback(async (): Promise<void> => {
+    const asked = filtersRef.current;
+
     try {
-      const next = await fetchConversations(filtersRef.current);
+      const next = await fetchConversations(asked);
       const open = selectedRef.current;
 
-      // Drawn without the badge even when this snapshot left the server before
-      // the receipt landed — the thread on screen is being read either way.
-      setConversations(
-        next.conversations.map((row) =>
-          row.id === open && row.unreadCount > 0
-            ? { ...row, unreadCount: 0 }
-            : row,
-        ),
-      );
+      // The filters changed while this was in flight, so these rows answer a
+      // question the screen no longer asks: merging them would drop the queue
+      // back to the unfiltered one.
+      if (filtersRef.current !== asked) return;
+
+      // Merged, not replaced. A poll only ever re-reads the first page, and
+      // replacing with it is what used to throw away every page scrolled for.
+      setConversations((rows) => mergeHead(rows, next.conversations, open));
 
       const row = next.conversations.find((item) => item.id === open);
       if (row) settleRead(row.id, row.unreadCount);
@@ -162,6 +179,45 @@ export function InboxView({
       // A failed background refresh keeps the rows already on screen.
     }
   }, [settleRead]);
+
+  /**
+   * The page below the one on screen, appended.
+   *
+   * Nothing already loaded is re-read: the head is the poll's job, and asking
+   * for the top again would walk the queue back to where the agent began.
+   */
+  const loadMore = React.useCallback(async (): Promise<void> => {
+    const cursor = cursorRef.current;
+
+    if (!cursor || loadingMoreRef.current) return;
+
+    const asked = filtersRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+
+    try {
+      const next = await fetchConversations(asked, cursor);
+
+      // Read under filters that have since changed: the page belongs to a
+      // queue nobody is looking at, and its cursor would skip whatever the
+      // new queue ended with.
+      if (filtersRef.current !== asked) return;
+
+      // `?? null` rather than the field as it arrives: a bundle deployed ahead
+      // of its server is answered without a `nextCursor`, and `undefined`
+      // would read on screen as "there is more" with no way to ask for it.
+      const end = next.nextCursor ?? null;
+
+      setConversations((rows) => appendPage(rows, next.conversations));
+      cursorRef.current = end;
+      setNextCursor(end);
+    } catch {
+      // The button and the scroll both ask again: a failed page is not a dead end.
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, []);
 
   const refreshSummary = React.useCallback(async (): Promise<void> => {
     try {
@@ -210,9 +266,20 @@ export function InboxView({
   React.useEffect(() => {
     let active = true;
 
+    // A page belongs to the filters it was read under. Until the first page of
+    // the new queue lands there is nothing to continue from, so the list stops
+    // offering a page that would come from the old one.
+    cursorRef.current = null;
+
     fetchConversations(filters)
       .then((next) => {
-        if (active) setConversations(next.conversations);
+        if (!active) return;
+
+        const end = next.nextCursor ?? null;
+
+        setConversations(next.conversations);
+        cursorRef.current = end;
+        setNextCursor(end);
       })
       .catch((cause: unknown) => {
         if (active) setError(readError(cause));
@@ -596,11 +663,14 @@ export function InboxView({
           <ConversationList
             conversations={conversations}
             filters={filters}
+            hasMore={nextCursor !== null}
             loading={listLoading}
+            loadingMore={loadingMore}
             search={search}
             selectedId={selectedId}
             unread={summary.unread}
             onFiltersChange={setFilters}
+            onLoadMore={() => void loadMore()}
             onSearchChange={setSearch}
             onSelect={(id) => void openConversation(id)}
           />
@@ -651,6 +721,47 @@ export function InboxView({
       </div>
     </div>
   );
+}
+
+/**
+ * The queue after a poll: the fresh first page, then every row below it that
+ * the page did not just hand back.
+ *
+ * By id, not by position — a chat deep in the list that has just received a
+ * message moves up into the page, and matching on where rows sit would leave
+ * it on screen twice. The open thread is drawn without its badge even when
+ * this snapshot left the server before the receipt landed: the thread on
+ * screen is being read either way.
+ */
+function mergeHead(
+  loaded: Conversation[],
+  head: Conversation[],
+  openId: string | null,
+): Conversation[] {
+  const fresh = head.map((row) =>
+    row.id === openId && row.unreadCount > 0 ? { ...row, unreadCount: 0 } : row,
+  );
+
+  if (loaded.length === 0) return fresh;
+
+  const shown = new Set(fresh.map((row) => row.id));
+  const tail = loaded.filter((row) => !shown.has(row.id));
+
+  return tail.length === 0 ? fresh : [...fresh, ...tail];
+}
+
+/**
+ * One page below the other. A row the boundary handed back twice is dropped
+ * rather than drawn twice: the keyset makes that unlikely, and a duplicate
+ * would also duplicate its React key.
+ */
+function appendPage(
+  loaded: Conversation[],
+  page: Conversation[],
+): Conversation[] {
+  const shown = new Set(loaded.map((row) => row.id));
+
+  return [...loaded, ...page.filter((row) => !shown.has(row.id))];
 }
 
 /**

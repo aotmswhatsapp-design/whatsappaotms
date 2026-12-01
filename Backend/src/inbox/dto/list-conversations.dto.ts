@@ -46,11 +46,25 @@ export class ListConversationsDto {
   @MaxLength(64)
   accountId?: string;
 
-  /** A bounded page: the list is a queue, not an archive. */
+  /**
+   * How many to read at once. Bounded because the queue is read as pages: past
+   * a hundred, one page is more rows than a phone will ever scroll through in
+   * one go, and every row costs its own follow-up lookup.
+   */
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(1)
   @Max(100)
   take?: number;
+
+  /**
+   * Where the previous page stopped, handed back untouched from its
+   * `nextCursor`. Absent reads the newest page, which is what the shell's first
+   * call asks for and what the poll asks for on every beat.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  cursor?: string;
 }

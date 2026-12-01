@@ -205,9 +205,22 @@ export function fetchSummary(): Promise<InboxSummary> {
   return request<InboxSummary>("/v1/inbox/summary", { method: "GET" });
 }
 
+/**
+ * One page of the queue, newest activity first.
+ *
+ * `cursor` is the previous page's `nextCursor`, handed back untouched — the
+ * server owns the order, and the page carries on strictly below the row that
+ * cursor names. `nextCursor` comes back null on the page that ends the queue,
+ * which is how the list knows to stop asking.
+ *
+ * Without a cursor this is the live head: the first page, and the one the poll
+ * re-reads on every beat. Pages below it never move, so a poll that replaced
+ * the whole list would throw away everything the agent scrolled for.
+ */
 export function fetchConversations(
   filters: ConversationFilters = {},
-): Promise<{ conversations: Conversation[] }> {
+  cursor?: string | null,
+): Promise<{ conversations: Conversation[]; nextCursor: string | null }> {
   const query = new URLSearchParams();
 
   if (filters.search?.trim()) query.set("search", filters.search.trim());
@@ -215,6 +228,7 @@ export function fetchConversations(
   if (filters.assignee) query.set("assignee", filters.assignee);
   if (filters.interest) query.set("interest", filters.interest);
   if (filters.followUp) query.set("followUp", filters.followUp);
+  if (cursor) query.set("cursor", cursor);
 
   const suffix = query.size > 0 ? `?${query.toString()}` : "";
 

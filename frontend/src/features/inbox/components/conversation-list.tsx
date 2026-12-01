@@ -38,6 +38,12 @@ const ASSIGNEES: { value: string; label: string }[] = [
 ];
 
 /**
+ * How close to the bottom counts as "read to the end". Roughly a screen ahead,
+ * so the next page is already arriving by the time the agent gets there.
+ */
+const LOAD_MORE_PX = 240;
+
+/**
  * The stage menu. Every row but "Follow-up" is a stored interest; that row is
  * the derived pair of an interested lead and the task it still owes, so it
  * travels as its own query parameter rather than pretending to be a stage.
@@ -76,6 +82,10 @@ function stageInForce(
  * row is a button — not a div with a click handler — so keyboard navigation
  * works without extra ARIA.
  *
+ * The list is read as pages, 50 at a time: reaching the bottom asks for the
+ * next one, and a button says so for anyone who reaches the end with the
+ * keyboard or a finger rather than a scroll wheel.
+ *
  * Both filters live behind one icon menu in the header, which is what keeps the
  * search box the only piece of chrome competing for width in the left pane.
  */
@@ -83,20 +93,28 @@ export function ConversationList({
   conversations,
   selectedId,
   loading,
+  loadingMore,
+  hasMore,
   filters,
   search,
   onSearchChange,
   onFiltersChange,
+  onLoadMore,
   onSelect,
 }: {
   conversations: Conversation[];
   selectedId: string | null;
   loading: boolean;
+  /** A page is in flight; the footer says so rather than going blank. */
+  loadingMore: boolean;
+  /** Another page exists below the rows on screen. */
+  hasMore: boolean;
   filters: ConversationFilters;
   search: string;
   unread: number;
   onSearchChange: (value: string) => void;
   onFiltersChange: (next: ConversationFilters) => void;
+  onLoadMore: () => void;
   onSelect: (id: string) => void;
 }) {
   const statusLabel =
@@ -120,6 +138,20 @@ export function ConversationList({
 
   const filtered = active.length > 0;
   const summary = filtered ? active.join(" · ") : "All chats";
+
+  /**
+   * The next page is asked for on the way down, not only at the very bottom:
+   * a list that waits for the last pixel shows its spinner every time.
+   */
+  function handleScroll(event: React.UIEvent<HTMLDivElement>): void {
+    if (!hasMore || loadingMore) return;
+
+    const box = event.currentTarget;
+
+    if (box.scrollHeight - box.scrollTop - box.clientHeight < LOAD_MORE_PX) {
+      onLoadMore();
+    }
+  }
 
   // One label per calendar day, in the order the rows arrive (newest first).
   // A queue that is a day old reads as two stacks instead of an undated list.
@@ -148,8 +180,12 @@ export function ConversationList({
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex h-14 shrink-0 items-center gap-2 pr-2 pl-3.5">
         <p className="text-[13.5px] font-semibold tracking-[-0.01em] text-foreground">Chats</p>
-        <span className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums">
+        <span
+          className="rounded-full bg-secondary px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground tabular-nums"
+          title={hasMore ? "More chats below" : undefined}
+        >
           {conversations.length}
+          {hasMore ? "+" : ""}
         </span>
 
         <div className="ml-auto flex items-center gap-1">
@@ -280,7 +316,10 @@ export function ConversationList({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto border-t border-border">
+      <div
+        className="min-h-0 flex-1 overflow-y-auto border-t border-border"
+        onScroll={handleScroll}
+      >
         {loading && conversations.length === 0 ? (
           <p className="grid place-items-center py-12">
             <Loader2 className="size-5 animate-spin text-muted-foreground" />
@@ -427,6 +466,27 @@ export function ConversationList({
             </li>
           ))}
         </ul>
+
+        {hasMore ? (
+          <div className="px-3 pb-3">
+            <button
+              type="button"
+              aria-label="Load older chats"
+              className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-full border border-border text-[12px] font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-60"
+              disabled={loadingMore}
+              onClick={onLoadMore}
+            >
+              {loadingMore ? (
+                <>
+                  <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+                  Loading older chats
+                </>
+              ) : (
+                "Load older chats"
+              )}
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );
