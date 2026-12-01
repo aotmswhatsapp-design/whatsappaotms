@@ -128,6 +128,17 @@ export interface BotFlow {
   id: string;
   /** Null means the bot has no entry card and cannot greet anyone yet. */
   rootCardId: string | null;
+  /**
+   * The card a customer who has been away gets instead of the entry card.
+   *
+   * A greeting is the same message to everybody, and a customer who wrote last
+   * week is not a stranger: greeting them again as one reads as a bot that
+   * forgot them. This is the business's own wording for that second greeting,
+   * and it is optional — absent or null means every flow written before this
+   * field existed keeps greeting everybody with the entry card, exactly as it
+   * did.
+   */
+  returnCardId?: string | null;
   cards: BotCard[];
   /**
    * Keyword rules, in the order they are tried: the first match answers.

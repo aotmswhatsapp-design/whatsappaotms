@@ -106,6 +106,14 @@ export interface BotFlow {
   id: string;
   /** Null means the bot has no entry card and cannot greet anyone yet. */
   rootCardId: string | null;
+  /**
+   * The card a customer who has been away gets instead of the entry card.
+   *
+   * Read from the server and sent back with everything else; absent or null
+   * means the entry card greets everybody, which is how every flow written
+   * before this existed behaves.
+   */
+  returnCardId?: string | null;
   cards: BotCard[];
   /** Tried in order: the first rule that matches answers. */
   rules: BotRule[];

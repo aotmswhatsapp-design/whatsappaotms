@@ -360,6 +360,10 @@ export function ChatbotView() {
     edit((flow) => ({
       ...flow,
       rootCardId: flow.rootCardId === id ? null : flow.rootCardId,
+      // The returning customer's card is a pointer like the entry is, and the
+      // server refuses one that names a card nobody has. Clearing it here is
+      // what keeps a delete from making the flow unsavable.
+      returnCardId: flow.returnCardId === id ? null : flow.returnCardId,
       rules: flow.rules.filter((rule) => rule.replyCardId !== id),
       cards: flow.cards
         .filter((card) => card.id !== id)

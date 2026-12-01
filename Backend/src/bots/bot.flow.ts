@@ -61,6 +61,20 @@ export function flowProblem(flow: BotFlow): string | null {
     return "The entry card is not part of this flow.";
   }
 
+  // A returning customer's card is checked exactly like the entry card: a
+  // pointer at a card nobody wrote would send a greeting to nobody, and the
+  // only place that can be noticed is here. Pointing it at the entry card is
+  // refused too — it would greet a returning customer as a stranger twice.
+  const returning = flow.returnCardId ?? null;
+
+  if (returning !== null && !cardIds.has(returning)) {
+    return "The returning-customer card is not part of this flow.";
+  }
+
+  if (returning !== null && returning === flow.rootCardId) {
+    return "The returning-customer card is the entry card, so it greets nobody differently.";
+  }
+
   for (const card of flow.cards) {
     const problem = cardProblem(card, cardIds);
 

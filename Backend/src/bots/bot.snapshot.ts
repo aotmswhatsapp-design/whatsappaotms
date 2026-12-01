@@ -73,7 +73,15 @@ function flowAt(value: unknown): BotFlow | null {
     ? flow.rules.map(ruleAt).filter((rule): rule is BotRule => rule !== null)
     : [];
 
-  return { id, rootCardId: stringAt(flow.rootCardId), cards, rules };
+  return {
+    id,
+    rootCardId: stringAt(flow.rootCardId),
+    // Absent on every flow written before returning customers existed, and
+    // null says exactly what those flows do: the entry card greets everybody.
+    returnCardId: stringAt(flow.returnCardId),
+    cards,
+    rules,
+  };
 }
 
 /**

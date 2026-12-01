@@ -25,9 +25,12 @@ const flow = (
   cards: BotCard[],
   rootCardId: string | null = null,
   rules: BotRule[] = [],
+  /** Written only when asked for, so an old flow's shape stays exactly old. */
+  returnCardId?: string | null,
 ): BotFlow => ({
   id: "agent-1",
   rootCardId,
+  ...(returnCardId === undefined ? {} : { returnCardId }),
   cards,
   rules,
 });
@@ -83,6 +86,35 @@ test("an entry card outside the flow is refused", () => {
   const broken = flow([card("c-root")], "c-other");
 
   assert.match(flowProblem(broken) ?? "", /entry card is not part of this flow/);
+});
+
+test("a returning-customer card in the flow is accepted", () => {
+  const accepted = flow([card("c-root"), card("c-back")], "c-root", [], "c-back");
+
+  assert.equal(flowProblem(accepted), null);
+});
+
+test("a flow written before returning customers existed still saves", () => {
+  const accepted = flow([card("c-root")], "c-root");
+
+  assert.equal(flowProblem(accepted), null);
+  // And a flow that carries the key as null greets everyone the same way.
+  assert.equal(flowProblem(flow([card("c-root")], "c-root", [], null)), null);
+});
+
+test("a returning-customer card outside the flow is refused", () => {
+  const broken = flow([card("c-root")], "c-root", [], "c-gone");
+
+  assert.match(
+    flowProblem(broken) ?? "",
+    /returning-customer card is not part of this flow/,
+  );
+});
+
+test("a returning-customer card that is the entry card is refused", () => {
+  const pointless = flow([card("c-root")], "c-root", [], "c-root");
+
+  assert.match(flowProblem(pointless) ?? "", /is the entry card/);
 });
 
 test("a button that only opens its own card is refused", () => {

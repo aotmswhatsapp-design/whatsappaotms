@@ -8,7 +8,7 @@ import {
 import type { Agent } from "@prisma/client";
 
 import { cardTurn, type CardTurn } from "../bots/bot.reply";
-import type { BotFlow } from "../bots/bot.card";
+import type { BotCard, BotFlow } from "../bots/bot.card";
 import { ruleReply } from "../bots/bot.rules";
 import { BotStore } from "../bots/bot.store";
 import { CrmSettingsService } from "../crm/crm.settings";
@@ -19,13 +19,18 @@ import { PrismaService } from "../prisma/prisma.service";
 import { AgentRouter } from "./agent.router";
 import { ChatModel } from "./ai.chat";
 import { DocumentsService } from "./documents/documents.service";
-import { detectLanguage, type LanguageCode } from "./language.detect";
+import {
+  detectLanguage,
+  type DetectedLanguage,
+  type LanguageCode,
+} from "./language.detect";
 import { mayLift } from "./pause.lifecycle";
 import { answers } from "./reply.mode";
 import { handoffLine, matchesEscalation } from "./reply.prompt";
 import { RetrievalService } from "./retrieval.service";
 import { answerFrom } from "./search/answer";
 import { HISTORY_ROWS, historyOf, type HistoryTurn } from "./search/history";
+import { RETURN_GAP_MS, WELCOME_BACK, welcomeBackFrom } from "./welcome.back";
 
 /**
  * When a claim is old enough to be treated as abandoned. Answering is now
@@ -435,12 +440,25 @@ export class ReplyService {
     const ruled = flow ? ruleReply(flow, question) : null;
 
     if (flow && ruled) {
+      // The one card whose wording cannot be the same for everybody. A rule
+      // that answers "linea" replies with what was asked about; only a
+      // greeting gets the returning-customer treatment.
+      const card = await this.greetingFor({
+        flow,
+        card: ruled.card,
+        conversationId: conversation.id,
+        currentId: row.inboundMessageId,
+        agent,
+        language,
+        question,
+      });
+
       await this.act(
         run.id,
         conversation.id,
         target,
         agent.id,
-        { kind: "card", flow, card: ruled.card },
+        { kind: "card", flow, card },
         started,
         language.code,
       );
@@ -644,6 +662,90 @@ export class ReplyService {
     });
 
     return rows.map((row) => row.payload);
+  }
+
+  /**
+   * The card a keyword rule sends: the business's own, or — for the entry card
+   * of a customer who has been away — the returning version with one remembered
+   * line in front of it.
+   *
+   * Only the entry card is treated this way. Every other rule answers the
+   * question that was asked, and a greeting stapled to it would be the bot
+   * talking about itself instead of about the product.
+   *
+   * Nothing here can fail the greeting. A missing card, an unreadable thread or
+   * a model that says nothing all leave the entry card, which is the answer
+   * this customer would have got before any of this existed.
+   */
+  private async greetingFor(input: {
+    flow: BotFlow;
+    card: BotCard;
+    conversationId: string;
+    currentId: string | null;
+    agent: Agent;
+    language: DetectedLanguage;
+    question: string;
+  }): Promise<BotCard> {
+    const { flow, card } = input;
+
+    if (card.id !== flow.rootCardId) return card;
+
+    const returning = flow.returnCardId
+      ? flow.cards.find((row) => row.id === flow.returnCardId)
+      : null;
+
+    if (!returning) return card;
+
+    if (!(await this.awayFor(input.conversationId, input.currentId))) return card;
+
+    const line = await welcomeBackFrom({
+      agentName: input.agent.name,
+      systemPrompt: input.agent.systemPrompt,
+      model: input.agent.model,
+      question: input.question,
+      history: await this.earlierTurns(input.conversationId, input.currentId),
+      language: input.language,
+      chatter: this.ai,
+    });
+
+    // The line in front of the business's own wording, never instead of it:
+    // without one, the fixed sentence still tells the customer they are
+    // remembered, and the menu under it is identical either way.
+    return {
+      ...returning,
+      info: `${line ?? WELCOME_BACK}\n\n${returning.info}`.trim(),
+    };
+  }
+
+  /**
+   * Has this customer been away long enough for a greeting to be a return?
+   *
+   * The newest inbound message before the one being answered is the measure: a
+   * customer who wrote ten minutes ago is still in the conversation, and one
+   * who wrote yesterday morning is not. An unreadable thread answers `false`,
+   * because a wrong "welcome back" is worse than a plain welcome.
+   */
+  private async awayFor(
+    conversationId: string,
+    currentId: string | null,
+  ): Promise<boolean> {
+    try {
+      const previous = await this.prisma.message.findFirst({
+        where: {
+          conversationId,
+          direction: "INBOUND",
+          ...(currentId ? { id: { not: currentId } } : {}),
+        },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { createdAt: true },
+      });
+
+      if (!previous) return false;
+
+      return Date.now() - previous.createdAt.getTime() >= RETURN_GAP_MS;
+    } catch {
+      return false;
+    }
   }
 
   /**

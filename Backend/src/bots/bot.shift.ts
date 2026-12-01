@@ -136,6 +136,10 @@ export function shiftCards(input: ShiftInput): ShiftOutcome {
     // the way the builder does when the first card is added to an empty flow.
     // A target that has one keeps it: the entry is where *its* customers land.
     rootCardId: input.target.rootCardId ?? carried[0]?.id ?? null,
+    // A returning customer's card is never adopted: it is one flow's own
+    // wording for one greeting, and a card carried in from elsewhere would
+    // greet a stranger as somebody the business remembers.
+    returnCardId: input.target.returnCardId ?? null,
     cards: [...input.target.cards, ...carried],
   };
 
@@ -151,6 +155,13 @@ export function shiftCards(input: ShiftInput): ShiftOutcome {
       input.source.rootCardId !== null && leaving.has(input.source.rootCardId)
         ? null
         : input.source.rootCardId,
+    // The same treatment as the entry card. A returning customer's card that
+    // left this flow would otherwise be a pointer at nothing, and the whole
+    // shift would be refused for a card that is no longer here.
+    returnCardId:
+      input.source.returnCardId && leaving.has(input.source.returnCardId)
+        ? null
+        : input.source.returnCardId,
     cards: input.source.cards
       .filter((card) => !leaving.has(card.id))
       .map((card) => ({
