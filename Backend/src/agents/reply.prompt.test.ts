@@ -6,6 +6,8 @@ import {
   HANDOFF_MESSAGE,
   handoffLine,
   matchesEscalation,
+  productAskLine,
+  showsProduct,
 } from "./reply.prompt";
 
 const limit = (maxChars = 200) => ({ maxChars, context: "" });
@@ -68,4 +70,40 @@ test("every language says something different when nobody was told", () => {
   for (const code of ["en", "hi", "te", "te-en"] as const) {
     assert.notStrictEqual(handoffLine(code, true), handoffLine(code, false), code);
   }
+});
+
+test("the product question asks for the name and promises the media", () => {
+  const line = productAskLine("en");
+
+  assert.match(line, /product name/);
+  assert.match(line, /pictures and brochure/);
+  // The examples are how a customer who does not know the catalogue answers.
+  assert.match(line, /DURA\+/);
+});
+
+test("the product question is translated, not reused", () => {
+  const codes = ["en", "hi", "te", "te-en"] as const;
+  const lines = new Set(codes.map((code) => productAskLine(code)));
+
+  assert.equal(lines.size, codes.length);
+});
+
+test("a message with no language falls back to the business's own", () => {
+  // `detectLanguage` answers Telugu for a message with no letters at all, so a
+  // picture and the question asked about it must not disagree.
+  assert.equal(productAskLine(undefined), productAskLine("te"));
+});
+
+test("only a picture, a video or a file is asked which product it shows", () => {
+  assert.equal(showsProduct("IMAGE"), true);
+  assert.equal(showsProduct("VIDEO"), true);
+  assert.equal(showsProduct("DOCUMENT"), true);
+
+  // A voice note cannot be read, a sticker is not a product, and a text
+  // message has its own words to answer.
+  assert.equal(showsProduct("AUDIO"), false);
+  assert.equal(showsProduct("STICKER"), false);
+  assert.equal(showsProduct("TEXT"), false);
+  assert.equal(showsProduct(null), false);
+  assert.equal(showsProduct(undefined), false);
 });

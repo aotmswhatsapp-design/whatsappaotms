@@ -26,7 +26,7 @@ import {
 } from "./language.detect";
 import { mayLift } from "./pause.lifecycle";
 import { answers } from "./reply.mode";
-import { handoffLine, matchesEscalation } from "./reply.prompt";
+import { handoffLine, matchesEscalation, productAskLine, showsProduct } from "./reply.prompt";
 import { RetrievalService } from "./retrieval.service";
 import { answerFrom } from "./search/answer";
 import { HISTORY_ROWS, historyOf, type HistoryTurn } from "./search/history";
@@ -313,13 +313,34 @@ export class ReplyService {
     const inbound = row.inboundMessageId
       ? await this.prisma.message.findUnique({
           where: { id: row.inboundMessageId },
-          select: { body: true, payload: true },
+          select: { body: true, payload: true, kind: true },
         })
       : null;
 
     const question = (inbound?.body ?? "").trim();
 
     if (!question) {
+      // A picture, a video or a file with nothing typed under it is a question
+      // the customer has not put into words. There is no text to search the
+      // knowledge base with, so the only useful reply is to ask which product
+      // it shows — without this the run was recorded `no-context` and nobody
+      // ever answered. What they type back, "DURA+", is a keyword like any
+      // other, and that card carries the pictures and the brochure.
+      //
+      // A switched-off agent keeps its silence: the question would be asked by
+      // an assistant the business has turned off.
+      if (showsProduct(inbound?.kind) && row.agent.isActive) {
+        await this.askForProduct(
+          run.id,
+          conversation.id,
+          target,
+          row.agent.id,
+          row.inboundMessageId,
+          started,
+        );
+        return;
+      }
+
       await this.skip(run.id, "no-context");
       return;
     }
@@ -746,6 +767,39 @@ export class ReplyService {
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Asks a customer which product the picture they sent shows.
+   *
+   * The language is the last thing *they* typed: a photo carries no script of
+   * its own, and a thread with nothing said in it falls back to the business's
+   * own language, exactly as every other fixed line does.
+   *
+   * Sent through `act`, so a refused send ends in a handoff rather than in
+   * silence — a customer whose picture went unanswered is a person's work.
+   */
+  private async askForProduct(
+    runId: string,
+    conversationId: string,
+    target: SendTarget,
+    agentId: string,
+    currentId: string | null,
+    started: number,
+  ): Promise<void> {
+    const spoken = await this.earlierTurns(conversationId, currentId);
+    const last = spoken.filter((turn) => turn.role === "user").at(-1);
+    const language = detectLanguage(last?.content ?? "");
+
+    await this.act(
+      runId,
+      conversationId,
+      target,
+      agentId,
+      { kind: "say", body: productAskLine(language.code) },
+      started,
+      language.code,
+    );
   }
 
   /**

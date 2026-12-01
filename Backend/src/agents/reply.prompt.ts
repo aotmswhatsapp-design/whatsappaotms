@@ -1,4 +1,4 @@
-import type { LanguageCode } from "./language.detect";
+import { DEFAULT_LANGUAGE, type LanguageCode } from "./language.detect";
 
 /** What a customer sees when no answer exists, or a human was asked for. */
 export const HANDOFF_MESSAGE =
@@ -56,6 +56,47 @@ export function handoffLine(language?: LanguageCode, notified = true): string {
   const lines = notified ? HANDOFF_LINES : QUEUED_LINES;
 
   return language ? lines[language] : lines.en;
+}
+
+/**
+ * The answer to a picture nobody put into words.
+ *
+ * A customer photographs a design they liked and sends it on its own. There is
+ * no text to search the catalogue with and nothing for a model to read, so the
+ * only reply that can help is a question: which product is it? What they say
+ * back — "DURA+" — is then a keyword like any other, and the card that answers
+ * it carries the pictures and the brochure.
+ *
+ * It names examples because a customer who does not know the catalogue cannot
+ * guess the wording the business gave its cards.
+ */
+const PRODUCT_ASK_LINES: Record<LanguageCode, string> = {
+  te: "దయచేసి ప్రొడక్ట్ పేరు చెప్పండి — ఉదాహరణకు DURA+, Linea Shades లేదా SPC — ఆ ప్రొడక్ట్ ఫోటోలు మరియు బ్రోషర్ పంపుతాను.",
+  "te-en":
+    "Dayachesi product peru cheppandi — udaharanaku DURA+, Linea Shades leda SPC — aa product photos mariyu brochure pamputanu.",
+  en: "Please tell me the product name — for example DURA+, Linea Shades or SPC — and I will send its pictures and brochure.",
+  hi: "कृपया प्रोडक्ट का नाम बताइए — जैसे DURA+, Linea Shades या SPC — उस प्रोडक्ट के फोटो और ब्रोशर भेज दूंगा।",
+};
+
+/**
+ * The product-name question in the customer's language.
+ *
+ * No language at all falls back to the business's own — the same answer
+ * `detectLanguage` gives a message with no letters in it.
+ */
+export function productAskLine(language?: LanguageCode): string {
+  return PRODUCT_ASK_LINES[language ?? DEFAULT_LANGUAGE];
+}
+
+/**
+ * Whether this kind of message shows a product the customer has not named.
+ *
+ * Pictures, videos and files can all be a design someone wants priced. A voice
+ * note cannot be read at all, and a sticker is not a product — asking either
+ * one for a product name would be nonsense.
+ */
+export function showsProduct(kind: string | null | undefined): boolean {
+  return kind === "IMAGE" || kind === "VIDEO" || kind === "DOCUMENT";
 }
 
 /**
