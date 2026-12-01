@@ -9,6 +9,7 @@ import type { Agent } from "@prisma/client";
 
 import { cardTurn, type CardTurn } from "../bots/bot.reply";
 import type { BotCard, BotFlow } from "../bots/bot.card";
+import { fallbackCard } from "../bots/bot.route";
 import { ruleReply } from "../bots/bot.rules";
 import { BotStore } from "../bots/bot.store";
 import { CrmSettingsService } from "../crm/crm.settings";
@@ -516,6 +517,28 @@ export class ReplyService {
       return;
     }
 
+    // A bot with no training material has nothing true to say about a message
+    // that names no card, so its own menu is the answer. Here — after the
+    // business's cards, keywords and files, which all know better — and before
+    // retrieval, which would otherwise put the thread in the team's queue and
+    // pause it over a sentence a catalogue bot was never able to answer.
+    if (flow) {
+      const menu = fallbackCard(flow, await this.hasReadySource(agent.id));
+
+      if (menu) {
+        await this.act(
+          run.id,
+          conversation.id,
+          target,
+          agent.id,
+          { kind: "card", flow, card: menu },
+          started,
+          language.code,
+        );
+        return;
+      }
+    }
+
     try {
       // Cosmetic and already failure-tolerant; it must never stop a reply.
       await this.sender.typing(target);
@@ -662,6 +685,22 @@ export class ReplyService {
   // carry turns into. The conversation engine reads them for repeat detection
   // and for the selected menu, which is a different question from "what did
   // the customer say three messages ago".
+
+  /**
+   * Whether this agent has anything indexed to answer from.
+   *
+   * Asked only by a message that reached the end of the flow without an
+   * answer, so it costs one indexed count on the rare path — and it is what
+   * separates a catalogue bot, whose menu is its whole answer, from an
+   * assistant that must stay silent when its material says nothing.
+   */
+  private async hasReadySource(agentId: string): Promise<boolean> {
+    const ready = await this.prisma.knowledgeSource.count({
+      where: { agentId, status: "READY" },
+    });
+
+    return ready > 0;
+  }
 
   /**
    * The agent's flow as it is stored now, or null.

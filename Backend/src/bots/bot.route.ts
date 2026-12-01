@@ -3,6 +3,7 @@ import {
   type BotAction,
   type BotButton,
   type BotCard,
+  type BotFlow,
 } from "./bot.card";
 import type { TapEvidence } from "./bot.tap";
 
@@ -59,6 +60,33 @@ export function targetOf(
   if (action.kind !== "card") return null;
 
   return cards.find((card) => card.id === action.cardId) ?? null;
+}
+
+/**
+ * The card an unrecognised message falls back to, or null when it falls back to
+ * nobody.
+ *
+ * A bot with training material answers from it, and an answer it could not
+ * find belongs in the team's queue. A bot with none has nothing true to say
+ * about a word that names no card, so its own entry card is the only honest
+ * reply — the alternative is a thread paused by "I can't answer that" every
+ * time a customer types something off-menu, in a catalogue bot that has no
+ * knowledge to search in the first place.
+ *
+ * `trained` is the caller's to read because it does not live in the flow:
+ * sources hang off the agent, and the cards know nothing about them.
+ */
+export function fallbackCard(
+  flow: BotFlow | null,
+  trained: boolean,
+): BotCard | null {
+  if (!flow || trained) return null;
+
+  const root = flow.rootCardId;
+
+  if (!root) return null;
+
+  return flow.cards.find((card) => card.id === root) ?? null;
 }
 
 /**

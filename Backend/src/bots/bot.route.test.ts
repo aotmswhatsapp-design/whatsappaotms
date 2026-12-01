@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { BotAction, BotCard, BotButton } from "./bot.card";
-import { routeTap, targetOf, buttonWith } from "./bot.route";
+import type { BotAction, BotCard, BotButton, BotFlow } from "./bot.card";
+import { fallbackCard, routeTap, targetOf, buttonWith } from "./bot.route";
 import type { TapEvidence } from "./bot.tap";
 
 const handoff: BotAction = { kind: "handoff" };
@@ -110,4 +110,28 @@ test("actions that are not a card resolve to nothing", () => {
 
 test("a card the flow no longer holds resolves to nothing", () => {
   assert.equal(targetOf([MENU], { kind: "card", cardId: "c-gone" }), null);
+});
+
+const flow = (rootCardId: string | null, cards: BotCard[]): BotFlow => ({
+  id: "flow",
+  rootCardId,
+  cards,
+  rules: [],
+});
+
+test("an untrained bot answers an unknown word with its entry card", () => {
+  assert.equal(fallbackCard(flow("c-root", [MENU]), false)?.id, "c-root");
+});
+
+test("a bot with training keeps its answer instead of the menu", () => {
+  assert.equal(fallbackCard(flow("c-root", [MENU]), true), null);
+});
+
+test("no flow, or no entry card, is nobody to fall back to", () => {
+  assert.equal(fallbackCard(null, false), null);
+  assert.equal(fallbackCard(flow(null, [MENU]), false), null);
+});
+
+test("an entry card that has since been deleted falls back to nobody", () => {
+  assert.equal(fallbackCard(flow("c-gone", [MENU]), false), null);
 });
