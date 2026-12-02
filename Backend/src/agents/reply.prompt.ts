@@ -15,16 +15,21 @@ export const HANDOFF_MESSAGE =
 export const HANDOFF_SENTINEL = "[handoff]";
 
 /**
- * The same handoff, in the language the customer wrote in.
+ * The same hand-off, in the language the customer wrote in.
  *
- * A customer who wrote in Telugu and then received English has been told, in
- * the clearest possible way, that nobody here speaks their language. The line
- * is static rather than generated: it is the one message that must arrive even
- * when the model is the thing that failed.
+ * Telugu is the English sentence on purpose. Language detection answers Telugu
+ * for a message with no letters in it — "shade code 33" is Telugu to it — so a
+ * translated line reached customers who had written English, and read as the
+ * wrong language rather than as courtesy. Telugu-English is the same sentence
+ * for the same reason. Hindi keeps its own line: it is only chosen for
+ * Devanagari.
+ *
+ * The line is static rather than generated: it is the one message that must
+ * arrive even when the model is the thing that failed.
  */
-const HANDOFF_LINES: Record<LanguageCode, string> = { 
-  
-    "Mee message ki dhanyavadalu. Maa team konchem sepatlo mee tho sampradhisthundi.",
+const HANDOFF_LINES: Record<LanguageCode, string> = {
+  te: HANDOFF_MESSAGE,
+  "te-en": HANDOFF_MESSAGE,
   en: HANDOFF_MESSAGE,
   hi: "आपके संदेश के लिए धन्यवाद। हमारी टीम थोड़ी देर में आपसे संपर्क करेगी।",
 };
@@ -32,16 +37,18 @@ const HANDOFF_LINES: Record<LanguageCode, string> = {
 /**
  * The same close when nobody was actually told.
  *
- * The line above promises that a person will connect. That is true only
- * when the alert reached Meta, and a customer who waits for a reply nobody was
+ * The line above promises that a person will connect. That is true only when
+ * the alert reached Meta, and a customer who waits for a reply nobody was
  * asked for learns the difference the hard way. Same courtesy, no claim of a
  * notification — the thread is queued, and whoever works the queue answers.
  */
+const QUEUED_MESSAGE =
+  "Thank you for your message. Our team will reply here as soon as they are available.";
+
 const QUEUED_LINES: Record<LanguageCode, string> = {
-  te: "మీ సందేశానికి ధన్యవాదాలు. మా టీమ్ సభ్యుడు అందుబాటులో ఉన్నప్పుడు మీతో సంప్రదిస్తారు.",
-  "te-en":
-    "Mee message ki dhanyavadalu. Maa team member andubaatulo unnappudu mee tho sampradhistharu.",
-  en: "Thank you for your message. Our team will reply here as soon as they are available.",
+  te: QUEUED_MESSAGE,
+  "te-en": QUEUED_MESSAGE,
+  en: QUEUED_MESSAGE,
   hi: "आपके संदेश के लिए धन्यवाद। हमारी टीम का कोई सदस्य उपलब्ध होने पर आपसे संपर्क करेगा।",
 };
 

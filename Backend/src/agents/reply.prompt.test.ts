@@ -49,6 +49,17 @@ test("the handoff line claims a notification only when one was made", () => {
   assert.match(handoffLine("en"), /team will connect with you shortly/);
 });
 
+test("a Telugu thread is closed in English, as the owner asked", () => {
+  // Language detection answers Telugu for a message with no letters in it, so
+  // this is also the path a style code on its own takes.
+  assert.equal(handoffLine("te"), HANDOFF_MESSAGE);
+  assert.equal(handoffLine("te-en"), HANDOFF_MESSAGE);
+  assert.equal(handoffLine("te", false), handoffLine("en", false));
+
+  // Hindi was not part of the request and keeps its own line.
+  assert.notEqual(handoffLine("hi"), HANDOFF_MESSAGE);
+});
+
 test("an un-notified handoff promises a reply, never that the team was asked", () => {
   const queued = handoffLine("en", false);
 
