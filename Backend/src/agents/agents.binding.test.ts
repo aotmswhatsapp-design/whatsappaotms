@@ -48,6 +48,8 @@ function build(options: { account?: unknown } = {}) {
     {} as never,
     {} as never,
     {} as never,
+    // The flow store: this suite never asks a question, so it is never read.
+    {} as never,
   );
 
   return { service, created };

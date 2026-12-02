@@ -54,6 +54,14 @@ import { RuleList } from "./components/rule-list";
 
 const nav = getNavItem("/workspace/chatbot");
 
+/** The one field style this page uses, so the hand-off box matches the cards. */
+const FIELD =
+  "w-full rounded-lg border border-input bg-background px-2.5 py-2 text-[13px] text-foreground shadow-xs outline-none transition-shadow placeholder:text-muted-foreground/70 focus-visible:border-ring focus-visible:ring-ring/30 focus-visible:ring-[3px]";
+
+/** What the server says when the owner leaves the hand-off field empty. */
+const HANDOFF_DEFAULT =
+  "Thank you for your message. Our team will connect with you shortly.";
+
 /** A flow as loaded, with the agent it belongs to, so a switch cannot show the wrong one. */
 interface Loaded {
   agentId: string;
@@ -310,6 +318,19 @@ export function ChatbotView() {
         ? { ...current, draft: change(current.draft) }
         : current,
     );
+  }
+
+  /**
+   * The hand-off line is the owner's to write, and empty means the product's.
+   *
+   * Stored as null rather than "" so a cleared field saves exactly what a flow
+   * written before the field existed holds: no line of its own.
+   */
+  function setHandoff(message: string): void {
+    edit((flow) => ({
+      ...flow,
+      handoffMessage: message.length > 0 ? message : null,
+    }));
   }
 
   function addCard(): void {
@@ -727,6 +748,28 @@ export function ChatbotView() {
                 Switching agent discards the unsaved changes.
               </p>
             ) : null}
+
+            <div className="mt-3 border-t border-border pt-3">
+              <label className="block" htmlFor="handoff-message">
+                <span className="text-[11.5px] font-medium text-muted-foreground">
+                  When we hand over to a person
+                </span>
+                <textarea
+                  className={cn(FIELD, "mt-1.5 min-h-16 resize-y leading-relaxed")}
+                  disabled={!canManage || saving}
+                  id="handoff-message"
+                  onChange={(event) => setHandoff(event.target.value)}
+                  placeholder={HANDOFF_DEFAULT}
+                  rows={2}
+                  value={draft?.handoffMessage ?? ""}
+                />
+              </label>
+              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+                Sent when a customer asks something this bot cannot answer, just
+                before the thread is queued for your team. Leave it empty for the
+                default sentence.
+              </p>
+            </div>
           </section>
 
           {shown === null ? (

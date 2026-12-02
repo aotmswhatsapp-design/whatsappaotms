@@ -1048,6 +1048,11 @@ export class ReplyService {
   ): Promise<void> {
     const { usage = {}, note, language } = options;
 
+    // The owner's own hand-off line, read now rather than carried on the run: a
+    // sentence edited five seconds ago is the one that should go out. A flow
+    // that cannot be read is not a reason to withhold the line.
+    const flow = await this.flowOf(agentId);
+
     await this.pause(conversationId, reason);
 
     // Before the customer's line, because that line reports the outcome: the
@@ -1059,7 +1064,7 @@ export class ReplyService {
     try {
       const sent = await this.sender.text({
         ...target,
-        body: handoffLine(language, notified),
+        body: handoffLine(language, notified, flow?.handoffMessage),
         quote: null,
         agentId,
       });

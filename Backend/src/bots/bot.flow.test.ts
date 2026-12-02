@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { BotAction, BotCard, BotButton, BotFlow, BotRule } from "./bot.card";
 import { emptyFlow, flowProblem, MAX_CARDS } from "./bot.flow";
-import { MAX_CARD_FILES, MAX_CARD_IMAGES, MAX_TAP_CARDS } from "./bot.limits";
+import { MAX_CARD_FILES, MAX_CARD_IMAGES, MAX_TAP_CARDS, TEXT_CHARS } from "./bot.limits";
 
 const button = (id: string, label: string, action: BotAction): BotButton => ({
   id,
@@ -268,6 +268,22 @@ test("a body longer than a WhatsApp message is refused", () => {
   long.info = "x".repeat(1025);
 
   assert.match(flowProblem(flow([long])) ?? "", /longer than 1024 characters/);
+});
+
+test("a hand-off line any length a text message allows is accepted", () => {
+  const written = flow([card("c-root")], "c-root");
+
+  written.handoffMessage = "My team will connect with you shortly.";
+
+  assert.equal(flowProblem(written), null);
+});
+
+test("a hand-off line longer than one text message is refused", () => {
+  const written = flow([card("c-root")], "c-root");
+
+  written.handoffMessage = "x".repeat(TEXT_CHARS + 1);
+
+  assert.match(flowProblem(written) ?? "", /hand-off message is longer than/);
 });
 
 test("one picture more than the limit is refused with the limit", () => {

@@ -9,6 +9,7 @@ import {
 import type { AgentRunKind, AgentRunStatus, Channel } from "@prisma/client";
 
 import type { AuthClaims } from "../auth/auth.types";
+import { BotStore } from "../bots/bot.store";
 import { PrismaService } from "../prisma/prisma.service";
 import { defaultAccount } from "../whatsapp/default-account";
 import { WorkspacesService } from "../workspaces/workspaces.service";
@@ -134,6 +135,8 @@ export class AgentsService {
     private readonly knowledge: KnowledgeService,
     private readonly retrieval: RetrievalService,
     private readonly media: MediaStorage,
+    /** The stored flow, so the playground quotes the owner's own hand-off line. */
+    private readonly bots: BotStore,
     /** Absent on a deployment with no key: the extractive answer is the reply. */
     @Optional() private readonly ai?: ChatModel,
   ) {}
@@ -485,8 +488,12 @@ export class AgentsService {
           latencyMs: Date.now() - started,
         });
 
+        // The line a live thread would send, so the playground does not show
+        // the product's wording to an owner who replaced it.
+        const flow = await this.bots.read(agent.id).catch(() => null);
+
         return {
-          answer: handoffLine(language.code),
+          answer: handoffLine(language.code, true, flow?.handoffMessage),
           citations,
           reason: "no-context",
         };

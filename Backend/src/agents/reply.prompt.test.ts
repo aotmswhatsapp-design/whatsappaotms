@@ -60,6 +60,21 @@ test("a Telugu thread is closed in English, as the owner asked", () => {
   assert.notEqual(handoffLine("hi"), HANDOFF_MESSAGE);
 });
 
+test("the owner's own hand-off line replaces the built-in one", () => {
+  const own = "My team will connect with you shortly.";
+
+  assert.equal(handoffLine("en", true, own), own);
+  // Their words are not translated and not swapped for the queued variant.
+  assert.equal(handoffLine("te", false, own), own);
+  assert.equal(handoffLine("hi", true, `  ${own}  `), own);
+});
+
+test("an empty hand-off line is the built-in one, not silence", () => {
+  assert.equal(handoffLine("en", true, "   "), HANDOFF_MESSAGE);
+  assert.equal(handoffLine("en", true, null), HANDOFF_MESSAGE);
+  assert.equal(handoffLine("en", true, undefined), HANDOFF_MESSAGE);
+});
+
 test("an un-notified handoff promises a reply, never that the team was asked", () => {
   const queued = handoffLine("en", false);
 

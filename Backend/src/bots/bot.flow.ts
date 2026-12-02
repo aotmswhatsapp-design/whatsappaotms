@@ -76,6 +76,15 @@ export function flowProblem(flow: BotFlow): string | null {
     return "The returning-customer card is the entry card, so it greets nobody differently.";
   }
 
+  // The hand-off line is sent as one plain text message, so Meta's own ceiling
+  // for one is the limit. Refused here rather than at send time, where an over-
+  // length sentence would leave the customer with nothing at all.
+  const handoff = flow.handoffMessage?.trim() ?? "";
+
+  if (handoff.length > TEXT_CHARS) {
+    return `The hand-off message is longer than ${TEXT_CHARS} characters.`;
+  }
+
   for (const card of flow.cards) {
     const problem = cardProblem(card, cardIds);
 

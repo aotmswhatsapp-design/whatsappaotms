@@ -79,6 +79,10 @@ function flowAt(value: unknown): BotFlow | null {
     // Absent on every flow written before returning customers existed, and
     // null says exactly what those flows do: the entry card greets everybody.
     returnCardId: stringAt(flow.returnCardId),
+    // Trimmed like any other free text: a field of spaces is an empty field,
+    // and empty is what lets the built-in line answer. Null rather than "" so
+    // a read flow says the same thing as a flow that never carried the field.
+    handoffMessage: stringAt(flow.handoffMessage)?.trim() ?? null,
     cards,
     rules,
   };

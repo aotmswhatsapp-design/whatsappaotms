@@ -175,6 +175,17 @@ export interface BotFlow {
    * did.
    */
   returnCardId?: string | null;
+  /**
+   * What the bot says when it hands the thread to a person.
+   *
+   * The business's own words, because "our team will connect with you shortly"
+   * is a promise and the owner is the one keeping it. Optional, and empty by
+   * default: absent, null or blank all mean the built-in line, so every flow
+   * written before this field existed keeps the wording it had. Stored with the
+   * flow rather than in a column because the owner types it in the same editor
+   * that saves the flow, and a save is one write.
+   */
+  handoffMessage?: string | null;
   cards: BotCard[];
   /**
    * Keyword rules, in the order they are tried: the first match answers.

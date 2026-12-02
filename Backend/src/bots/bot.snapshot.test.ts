@@ -37,6 +37,20 @@ test("a card without the option reads back without it, so old flows are unchange
   assert.equal(read?.cards[0].bulletChoices, undefined);
 });
 
+test("the owner's hand-off line survives a saved flow", () => {
+  const line = "My team will connect with you shortly.";
+
+  const read = flowIn(stored({ ...flow([card()]), handoffMessage: line }));
+
+  assert.equal(read?.handoffMessage, line);
+});
+
+test("a flow written before the field reads back without a line", () => {
+  // Null rather than "": the reply path asks whether anyone wrote one, and an
+  // empty string would have to be asked about twice.
+  assert.equal(flowIn(stored(flow([card()])))?.handoffMessage, null);
+});
+
 test("the option travels with a sent card, not only with a saved one", () => {
   const payload = snapshotOf(flow([card({ bulletChoices: true })]), "c-menu");
 

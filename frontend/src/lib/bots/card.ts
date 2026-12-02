@@ -138,6 +138,14 @@ export interface BotFlow {
    * before this existed behaves.
    */
   returnCardId?: string | null;
+  /**
+   * What the bot says when it hands the thread to a person.
+   *
+   * The owner's own words, sent with the flow. Absent, null or blank means the
+   * built-in sentence, which is what every flow written before this field
+   * existed still says.
+   */
+  handoffMessage?: string | null;
   cards: BotCard[];
   /** Tried in order: the first rule that matches answers. */
   rules: BotRule[];

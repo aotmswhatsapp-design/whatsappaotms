@@ -53,12 +53,24 @@ const QUEUED_LINES: Record<LanguageCode, string> = {
 };
 
 /**
- * The handoff line for a language, English when none was detected.
+ * The hand-off line: the owner's own if they wrote one, otherwise the built-in.
  *
  * `notified` is whether the team's own phone actually received the alert. It
  * defaults to true because that is the case the sentence is written for.
+ *
+ * An owner's line wins in every language. They wrote a promise their team can
+ * keep, and translating it — or swapping in the queued variant — would be
+ * putting words in their mouth.
  */
-export function handoffLine(language?: LanguageCode, notified = true): string {
+export function handoffLine(
+  language?: LanguageCode,
+  notified = true,
+  own?: string | null,
+): string {
+  const custom = own?.trim();
+
+  if (custom) return custom;
+
   const lines = notified ? HANDOFF_LINES : QUEUED_LINES;
 
   return language ? lines[language] : lines.en;
