@@ -925,6 +925,17 @@ export class ReplyService {
       return;
     }
 
+    // The read receipt and "typing…" before a card, not only before a written
+    // answer: a tap used to be answered by a card that appeared with no sign
+    // the customer had been seen. Its own catch, because the one below turns a
+    // failed send into a handoff — a refused bubble must never cost a card that
+    // would have arrived.
+    try {
+      await this.sender.typing(target);
+    } catch {
+      // ignore
+    }
+
     try {
       // A tap can ask for several cards — a category whose ranges each carry
       // their own brochure — so what goes on the wire is decided in one place.
