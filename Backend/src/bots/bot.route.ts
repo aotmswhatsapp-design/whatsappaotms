@@ -90,22 +90,6 @@ export function fallbackCard(
 }
 
 /**
- * Whether this bot should answer an unrecognised message with nothing at all.
- *
- * `fallbackCard` returning null covers two situations the caller must not
- * confuse. A bot with material is on its way to searching it, and must not be
- * stopped. A catalogue bot whose owner deleted the entry card has no card to
- * answer with and no material to search: anything it said would be invented,
- * and the one thing it must never say is that a person is coming. That second
- * situation is this predicate — the owner chose it by removing the entry card.
- */
-export function staysQuiet(flow: BotFlow | null, trained: boolean): boolean {
-  if (!flow || trained) return false;
-
-  return fallbackCard(flow, trained) === null;
-}
-
-/**
  * Every card a `cards` action sends, in order, or null when even one is gone.
  *
  * All-or-nothing on purpose. A tap that sends two of the three ranges it

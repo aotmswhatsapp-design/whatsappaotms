@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { BotAction, BotCard, BotButton, BotFlow } from "./bot.card";
-import { fallbackCard, routeTap, staysQuiet, targetOf, buttonWith } from "./bot.route";
+import { fallbackCard, routeTap, targetOf, buttonWith } from "./bot.route";
 import type { TapEvidence } from "./bot.tap";
 
 const handoff: BotAction = { kind: "handoff" };
@@ -134,27 +134,4 @@ test("no flow, or no entry card, is nobody to fall back to", () => {
 
 test("an entry card that has since been deleted falls back to nobody", () => {
   assert.equal(fallbackCard(flow("c-gone", [MENU]), false), null);
-});
-
-test("a catalogue bot with an entry card is never quiet", () => {
-  assert.equal(staysQuiet(flow("c-root", [MENU]), false), false);
-});
-
-test("an untrained bot with no entry card says nothing at all", () => {
-  // The owner deleted the menu: an off-menu word has no card to answer it and
-  // no material to search, so the honest reply is none.
-  assert.equal(staysQuiet(flow(null, [MENU]), false), true);
-});
-
-test("an entry card that has since been deleted is the same as none", () => {
-  assert.equal(staysQuiet(flow("c-gone", [MENU]), false), true);
-});
-
-test("a bot with material still answers from it, entry card or not", () => {
-  assert.equal(staysQuiet(flow(null, [MENU]), true), false);
-  assert.equal(staysQuiet(flow("c-root", [MENU]), true), false);
-});
-
-test("a workspace with no flow is not quiet, it is simply not a bot", () => {
-  assert.equal(staysQuiet(null, false), false);
 });

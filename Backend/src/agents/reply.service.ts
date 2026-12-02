@@ -9,7 +9,7 @@ import type { Agent } from "@prisma/client";
 
 import { cardTurn, type CardTurn } from "../bots/bot.reply";
 import type { BotCard, BotFlow } from "../bots/bot.card";
-import { fallbackCard, staysQuiet } from "../bots/bot.route";
+import { fallbackCard } from "../bots/bot.route";
 import { ruleReply } from "../bots/bot.rules";
 import { BotStore } from "../bots/bot.store";
 import { CrmSettingsService } from "../crm/crm.settings";
@@ -520,11 +520,13 @@ export class ReplyService {
     // A bot with no training material has nothing true to say about a message
     // that names no card, so its own menu is the answer. Here — after the
     // business's cards, keywords and files, which all know better — and before
-    // retrieval, which would otherwise put the thread in the team's queue and
-    // pause it over a sentence a catalogue bot was never able to answer.
+    // retrieval, which has no material to search in a catalogue bot either.
+    //
+    // An owner who deleted the entry card has said this bot has no answer of
+    // its own. That is not silence: the message falls through to the team, with
+    // one courteous line, a short pause, and a place in the queue.
     if (flow) {
-      const trained = await this.hasReadySource(agent.id);
-      const menu = fallbackCard(flow, trained);
+      const menu = fallbackCard(flow, await this.hasReadySource(agent.id));
 
       if (menu) {
         await this.act(
@@ -536,18 +538,6 @@ export class ReplyService {
           started,
           language.code,
         );
-        return;
-      }
-
-      // The owner deleted the entry card, and there is no material to search:
-      // this bot answers what its cards, keywords and files name, and nothing
-      // else. A sentence none of them know is the customer thinking aloud, and
-      // the one reply it must not get is a promise of a person who was never
-      // asked — so the run is closed here, unanswered, rather than handed off.
-      if (staysQuiet(flow, trained)) {
-        await this.skip(run.id, "no-match", {
-          latencyMs: Date.now() - started,
-        });
         return;
       }
     }

@@ -2,7 +2,7 @@ import { DEFAULT_LANGUAGE, type LanguageCode } from "./language.detect";
 
 /** What a customer sees when no answer exists, or a human was asked for. */
 export const HANDOFF_MESSAGE =
-  "I'm not able to answer that one from what I have, so I've asked a member of the team to pick it up. They'll reply here shortly.";
+  "Thank you for your message. Our team will connect with you shortly.";
 
 /**
  * The one word a model may say instead of an answer.
@@ -22,28 +22,27 @@ export const HANDOFF_SENTINEL = "[handoff]";
  * is static rather than generated: it is the one message that must arrive even
  * when the model is the thing that failed.
  */
-const HANDOFF_LINES: Record<LanguageCode, string> = {
-  te: "ఈ ప్రశ్నకు నా దగ్గర ఉన్న సమాచారంతో సమాధానం చెప్పలేకపోతున్నాను. మా టీమ్ సభ్యుడికి తెలియజేశాను, వారు కొద్దిసేపట్లో ఇక్కడే రిప్లై ఇస్తారు.",
-  "te-en":
-    "Naa daggara unna information tho ee question ki answer cheppalekapothunnanu. Team ki cheppanu, vaallu konchem sepatlo ikkade reply istharu.",
+const HANDOFF_LINES: Record<LanguageCode, string> = { 
+  
+    "Mee message ki dhanyavadalu. Maa team konchem sepatlo mee tho sampradhisthundi.",
   en: HANDOFF_MESSAGE,
-  hi: "मेरे पास मौजूद जानकारी से इस सवाल का जवाब नहीं दे पा रहा हूँ। मैंने हमारी टीम को बता दिया है, वे थोड़ी देर में यहीं जवाब देंगे।",
+  hi: "आपके संदेश के लिए धन्यवाद। हमारी टीम थोड़ी देर में आपसे संपर्क करेगी।",
 };
 
 /**
- * The same admission when nobody was actually told.
+ * The same close when nobody was actually told.
  *
- * The line above says a member of the team has been asked. That is true only
+ * The line above promises that a person will connect. That is true only
  * when the alert reached Meta, and a customer who waits for a reply nobody was
- * asked for learns the difference the hard way. Same shape, no claim of a
+ * asked for learns the difference the hard way. Same courtesy, no claim of a
  * notification — the thread is queued, and whoever works the queue answers.
  */
 const QUEUED_LINES: Record<LanguageCode, string> = {
-  te: "ఈ ప్రశ్నకు నా దగ్గర ఉన్న సమాచారంతో సమాధానం చెప్పలేకపోతున్నాను. మా టీమ్ సభ్యుడు అందుబాటులో ఉన్నప్పుడు ఇక్కడే రిప్లై ఇస్తారు.",
+  te: "మీ సందేశానికి ధన్యవాదాలు. మా టీమ్ సభ్యుడు అందుబాటులో ఉన్నప్పుడు మీతో సంప్రదిస్తారు.",
   "te-en":
-    "Naa daggara unna information tho ee question ki answer cheppalekapothunnanu. Maa team member andubaatulo unnappudu ikkade reply istharu.",
-  en: "I'm not able to answer that one from what I have. A member of our team will reply here when they are available.",
-  hi: "मेरे पास मौजूद जानकारी से इस सवाल का जवाब नहीं दे पा रहा हूँ। हमारी टीम का कोई सदस्य उपलब्ध होने पर यहीं जवाब देगा।",
+    "Mee message ki dhanyavadalu. Maa team member andubaatulo unnappudu mee tho sampradhistharu.",
+  en: "Thank you for your message. Our team will reply here as soon as they are available.",
+  hi: "आपके संदेश के लिए धन्यवाद। हमारी टीम का कोई सदस्य उपलब्ध होने पर आपसे संपर्क करेगा।",
 };
 
 /**

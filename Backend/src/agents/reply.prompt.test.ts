@@ -46,7 +46,7 @@ test("a keyword fires on a whole word only", () => {
 
 test("the handoff line claims a notification only when one was made", () => {
   assert.equal(handoffLine("en"), HANDOFF_MESSAGE);
-  assert.match(handoffLine("en"), /asked a member of the team/);
+  assert.match(handoffLine("en"), /team will connect with you shortly/);
 });
 
 test("an un-notified handoff promises a reply, never that the team was asked", () => {
@@ -55,7 +55,7 @@ test("an un-notified handoff promises a reply, never that the team was asked", (
   // The customer is still owed the truth about who is coming; what they must
   // not be told is that somebody was already asked when nobody was.
   assert.match(queued, /team will reply/);
-  assert.doesNotMatch(queued, /asked a member of the team/);
+  assert.doesNotMatch(queued, /connect with you shortly/);
   assert.doesNotMatch(queued, /I've asked/);
 });
 
