@@ -9,10 +9,11 @@ import type { MessageSource } from "./inbox.view";
  * The sender's new shape: a card may leave as several messages.
  *
  * These tests pin the two promises the thread and the customer depend on —
- * pictures go first, in the card's order, and a picture Meta refuses never
- * stops the card that follows it. Everything else (rows, tokens, storage) is
- * faked at the seam, because the question here is the order of the calls, not
- * how Prisma or Supabase behave.
+ * the card's own words go first, so anything it says about the document below
+ * is true when the document arrives, and a file Meta refuses never takes the
+ * card down with it. Everything else (rows, tokens, storage) is faked at the
+ * seam, because the question here is the order of the calls, not how Prisma or
+ * Supabase behave.
  */
 
 const ACCOUNT = {
@@ -187,7 +188,7 @@ const target = {
   account: ACCOUNT,
 };
 
-test("several pictures are sent first, in order, and the card last", async () => {
+test("several pictures are sent after the card, in order", async () => {
   const graph = new FakeGraph();
   const feed = sender(graph);
   const one = card({ imageUrls: PICTURES });
@@ -200,9 +201,9 @@ test("several pictures are sent first, in order, and the card last", async () =>
   });
 
   assert.deepEqual(graph.sent, [
+    { kind: "interactive" },
     { kind: "image", link: PICTURES[0] },
     { kind: "image", link: PICTURES[1] },
-    { kind: "interactive" },
   ]);
   assert.equal(result.photos.length, 2);
   assert.ok(result.photos.every((photo) => photo.kind === "IMAGE"));
@@ -215,7 +216,7 @@ test("several pictures are sent first, in order, and the card last", async () =>
   );
 });
 
-test("a refused picture is recorded, and the card is still delivered", async () => {
+test("a refused picture is recorded, and the rest of the card is still delivered", async () => {
   const graph = new FakeGraph();
   const feed = sender(graph);
   const one = card({ imageUrls: PICTURES });
@@ -230,8 +231,8 @@ test("a refused picture is recorded, and the card is still delivered", async () 
   });
 
   assert.deepEqual(graph.sent, [
-    { kind: "image", link: PICTURES[0] },
     { kind: "interactive" },
+    { kind: "image", link: PICTURES[0] },
   ]);
   assert.equal(result.photos.length, 2);
   assert.equal(result.photos[0]?.status, "SENT");
@@ -279,7 +280,7 @@ test("a picture from somebody else keeps its link, ours keeps a stored path", as
   assert.deepEqual(theirs?.payload, { image: { link: pasted } });
 });
 
-test("a card's files go out first, then its pictures, then the card", async () => {
+test("a card goes out first, then its files, then its pictures", async () => {
   const graph = new FakeGraph();
   const feed = sender(graph);
   const one = card({
@@ -298,11 +299,11 @@ test("a card's files go out first, then its pictures, then the card", async () =
   });
 
   assert.deepEqual(graph.sent, [
+    { kind: "interactive" },
     { kind: "document", link: MENU_PDF },
     { kind: "video", link: TOUR_MP4 },
     { kind: "image", link: PICTURES[0] },
     { kind: "image", link: PICTURES[1] },
-    { kind: "interactive" },
   ]);
 
   assert.deepEqual(
@@ -312,7 +313,7 @@ test("a card's files go out first, then its pictures, then the card", async () =
   assert.equal(result.photos.length, 2);
 });
 
-test("a refused file is recorded, and the card is still delivered", async () => {
+test("a refused file is recorded, and the rest of the card is still delivered", async () => {
   const graph = new FakeGraph();
   const feed = sender(graph);
   const one = card({
@@ -332,8 +333,8 @@ test("a refused file is recorded, and the card is still delivered", async () => 
   });
 
   assert.deepEqual(graph.sent, [
-    { kind: "video", link: TOUR_MP4 },
     { kind: "interactive" },
+    { kind: "video", link: TOUR_MP4 },
   ]);
 
   assert.equal(result.files.length, 2, "the failed file is still a row");

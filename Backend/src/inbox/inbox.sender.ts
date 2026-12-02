@@ -11,7 +11,7 @@ import {
 import type { MessageKind, Prisma } from "@prisma/client";
 
 import type { BotCard, BotFlow, CardFile } from "../bots/bot.card";
-import { deliverCard } from "../bots/bot.render";
+import { deliverCard, type Rendered } from "../bots/bot.render";
 import { snapshotOf } from "../bots/bot.snapshot";
 import { SecretBox } from "../common/crypto/secret-box";
 import { InstagramGraph } from "../instagram/instagram.graph";
@@ -144,7 +144,8 @@ export class InboxSender {
   }
 
   /**
-   * A card: the files, the pictures, the information, and the buttons under it.
+   * A card: the information and the buttons under it, then its files, then the
+   * pictures it could not take as a header.
    *
    * The message is rendered here rather than passed in, so what is stored and
    * what Meta receives can never disagree about the ladder — three buttons, a
@@ -173,10 +174,13 @@ export class InboxSender {
 
     const delivery = deliverCard(input.card);
 
-    // Files first: the document is what was asked for, so it sits where a
-    // customer's thumb already is, above the menu it belongs to. Then the
-    // pictures, then the card, whose buttons are the last thing after them.
-    // Each is a message of its own because WhatsApp has no attachment.
+    // The card's own words first. A card that says "price list below" is making
+    // a promise, and it is only kept if the file follows the sentence instead
+    // of arriving above it. Then the files, which are the thing being handed
+    // over, then any pictures the card could not take as its header. Each is a
+    // message of its own because WhatsApp has no attachment.
+    const message = await this.cardMessage(input, delivery.message);
+
     const files: MessageView[] = [];
 
     for (const file of delivery.files) {
@@ -207,8 +211,26 @@ export class InboxSender {
       if (sent) photos.push(sent);
     }
 
-    const rendered = delivery.message;
+    return { message, files, photos };
+  }
 
+  /**
+   * The card message itself: the words, and whatever the customer can tap.
+   *
+   * Its row is written before Meta is called, so a crash still leaves evidence
+   * of what was tried. Unlike a file, a failure here is not survivable: the
+   * files that follow are what this message points at, and a document with no
+   * sentence in front of it is worse than nothing.
+   */
+  private async cardMessage(
+    input: SendTarget & {
+      flow: BotFlow;
+      card: BotCard;
+      quote: Quote | null;
+      agentId?: string;
+    },
+    rendered: Rendered,
+  ): Promise<MessageView> {
     const row = await this.prisma.message.create({
       data: {
         workspaceId: input.workspaceId,
@@ -260,11 +282,7 @@ export class InboxSender {
         previewOf(rendered.body, `Card · ${input.card.title}`),
       );
 
-      return {
-        message: messageView(saved, quoteIndex(input.quote)),
-        files,
-        photos,
-      };
+      return messageView(saved, quoteIndex(input.quote));
     } catch (error) {
       await this.markFailed(row.id, error);
       throw toHttp(error);
@@ -275,9 +293,9 @@ export class InboxSender {
    * One card file as its own message.
    *
    * Its row is written before Meta is called, like every other send. A failed
-   * file never stops the card that follows it — the customer still needs the
-   * buttons — and the row carries Meta's own sentence, so the thread can say
-   * what happened instead of hiding it.
+   * file never stops the pictures after it — the row carries Meta's own
+   * sentence instead, so the thread can say what happened rather than hiding
+   * it.
    *
    * `payload` is what the bubble draws: our bucket is not the inbox's, so there
    * is no stored path to sign and the link travels instead, exactly as a card

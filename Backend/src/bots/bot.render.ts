@@ -57,19 +57,20 @@ export type Rendered =
  * other picture has to be a message of its own. This is the one place that
  * decision is made, so the sender only iterates and the builder can say the
  * same thing without duplicating the rule.
+ *
+ * The order these travel in is the sender's decision, not this one's: what a
+ * card carries is settled here, when each part goes is not.
  */
 export interface CardDelivery {
   /**
-   * Documents and videos to send as their own messages, before anything else.
+   * Documents and videos to send as their own messages.
    *
-   * First because they are the thing being handed over: a customer who asked
-   * for the price list should not have to scroll past the menu to reach it.
    * Never a header — a card's header is a picture or a line of text.
    */
   files: CardFile[];
   /** Pictures to send as their own image messages, in the order given. */
   photos: string[];
-  /** The card message itself, sent after them. */
+  /** The card message itself: the information, and whatever can be tapped. */
   message: Rendered;
 }
 

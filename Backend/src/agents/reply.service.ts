@@ -9,7 +9,7 @@ import type { Agent } from "@prisma/client";
 
 import { cardTurn, type CardTurn } from "../bots/bot.reply";
 import type { BotCard, BotFlow } from "../bots/bot.card";
-import { fallbackCard } from "../bots/bot.route";
+import { fallbackCard, staysQuiet } from "../bots/bot.route";
 import { ruleReply } from "../bots/bot.rules";
 import { BotStore } from "../bots/bot.store";
 import { CrmSettingsService } from "../crm/crm.settings";
@@ -523,7 +523,8 @@ export class ReplyService {
     // retrieval, which would otherwise put the thread in the team's queue and
     // pause it over a sentence a catalogue bot was never able to answer.
     if (flow) {
-      const menu = fallbackCard(flow, await this.hasReadySource(agent.id));
+      const trained = await this.hasReadySource(agent.id);
+      const menu = fallbackCard(flow, trained);
 
       if (menu) {
         await this.act(
@@ -535,6 +536,18 @@ export class ReplyService {
           started,
           language.code,
         );
+        return;
+      }
+
+      // The owner deleted the entry card, and there is no material to search:
+      // this bot answers what its cards, keywords and files name, and nothing
+      // else. A sentence none of them know is the customer thinking aloud, and
+      // the one reply it must not get is a promise of a person who was never
+      // asked — so the run is closed here, unanswered, rather than handed off.
+      if (staysQuiet(flow, trained)) {
+        await this.skip(run.id, "no-match", {
+          latencyMs: Date.now() - started,
+        });
         return;
       }
     }
