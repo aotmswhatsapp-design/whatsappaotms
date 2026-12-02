@@ -11,7 +11,7 @@ import {
   type InteractiveMessage,
   type Rendered,
 } from "./bot.render";
-import { BODY_CHARS, TEXT_CHARS } from "./bot.limits";
+import { BODY_CHARS, LIST_BUTTON_LABEL, TEXT_CHARS } from "./bot.limits";
 
 const button = (
   id: string,
@@ -115,6 +115,94 @@ test("ten buttons are still a list, and the opener label is Meta's limit", () =>
   assert.ok("button" in action, "a list message carries the opener label");
   assert.equal(action.button, LIST_OPEN_LABEL);
   assert.ok(LIST_OPEN_LABEL.length <= 20, "Meta refuses a longer opener label");
+});
+
+test("a card that names no opener keeps the shared label", () => {
+  const rendered = renderCard(
+    card({ buttons: [1, 2, 3, 4].map((at) => button(`b-${at}`, `Choice ${at}`)) }),
+  );
+
+  const action = wireOf(rendered, "list").interactive.action;
+
+  assert.ok("button" in action, "a list message carries the opener label");
+  assert.equal(action.button, LIST_OPEN_LABEL);
+});
+
+test("a card can name its own list opener, and the rows are untouched", () => {
+  const rendered = renderCard(
+    card({
+      openLabel: "Select Collection",
+      buttons: [1, 2, 3, 4].map((at) => button(`b-${at}`, `Choice ${at}`)),
+    }),
+  );
+
+  const action = wireOf(rendered, "list").interactive.action;
+
+  assert.ok("button" in action);
+  assert.equal(action.button, "Select Collection");
+  assert.deepEqual(
+    listRows(rendered).map((row) => row.id),
+    ["b-1", "b-2", "b-3", "b-4"],
+    "the opener is copy: the rows and their routing are untouched",
+  );
+});
+
+test("an opener past Meta's limit is fitted rather than refused", () => {
+  const rendered = renderCard(
+    card({
+      openLabel: "Choose the collection you would like to browse",
+      buttons: [1, 2, 3, 4].map((at) => button(`b-${at}`, `Choice ${at}`)),
+    }),
+  );
+
+  const action = wireOf(rendered, "list").interactive.action;
+
+  assert.ok("button" in action);
+  assert.ok(
+    action.button.length <= LIST_BUTTON_LABEL,
+    "Meta refuses an opener longer than its limit",
+  );
+});
+
+test("an opener of spaces is the shared label", () => {
+  const rendered = renderCard(
+    card({
+      openLabel: "   ",
+      buttons: [1, 2, 3, 4].map((at) => button(`b-${at}`, `Choice ${at}`)),
+    }),
+  );
+
+  const action = wireOf(rendered, "list").interactive.action;
+
+  assert.ok("button" in action);
+  assert.equal(action.button, LIST_OPEN_LABEL, "an empty opener is refused by Meta");
+});
+
+test("a card of three buttons has no opener to name", () => {
+  const rendered = renderCard(
+    card({
+      openLabel: "Select Collection",
+      buttons: [button("b-1", "Drinks"), button("b-2", "Food")],
+    }),
+  );
+
+  assert.equal(rendered.kind, "buttons");
+  assert.ok(
+    !("button" in wireOf(rendered, "buttons").interactive.action),
+    "reply buttons carry no opener",
+  );
+});
+
+test("bullet choices ignore the opener, because no list is sent", () => {
+  const rendered = renderCard(
+    card({
+      openLabel: "Select Collection",
+      bulletChoices: true,
+      buttons: [1, 2, 3, 4, 5].map((at) => button(`b-${at}`, `Choice ${at}`)),
+    }),
+  );
+
+  assert.equal(rendered.kind, "text");
 });
 
 test("eleven choices cannot be structured, so they are numbered text", () => {

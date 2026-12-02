@@ -42,3 +42,30 @@ test("the option travels with a sent card, not only with a saved one", () => {
 
   assert.equal(snapshotIn(stored(payload))?.flow.cards[0].bulletChoices, true);
 });
+
+test("a card keeps its list opener through a saved flow", () => {
+  const read = flowIn(stored(flow([card({ openLabel: "Select Collection" })])));
+
+  assert.equal(read?.cards[0].openLabel, "Select Collection");
+});
+
+test("a card without an opener reads back without it, so old flows are unchanged", () => {
+  const read = flowIn(stored(flow([card()])));
+
+  assert.equal(read?.cards[0].openLabel, undefined);
+});
+
+test("an opener of spaces is dropped, so Meta is never sent an empty one", () => {
+  const read = flowIn(stored(flow([card({ openLabel: "   " })])));
+
+  assert.equal(read?.cards[0].openLabel, undefined);
+});
+
+test("the opener travels with a sent card, not only with a saved one", () => {
+  const payload = snapshotOf(flow([card({ openLabel: "Select Collection" })]), "c-menu");
+
+  assert.equal(
+    snapshotIn(stored(payload))?.flow.cards[0].openLabel,
+    "Select Collection",
+  );
+});

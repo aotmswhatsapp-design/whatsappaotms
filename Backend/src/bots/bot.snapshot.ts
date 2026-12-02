@@ -122,6 +122,11 @@ function cardAt(value: unknown): BotCard | null {
         .filter((button): button is BotButton => button !== null)
     : [];
 
+  // Trimmed for the same reason a file's address is: a label of spaces is not
+  // a label, and Meta refuses an empty opener. Empty therefore means the
+  // shared label, exactly as an absent field does.
+  const openLabel = stringAt(card.openLabel)?.trim() ?? "";
+
   return {
     id,
     name: nameAt(card),
@@ -133,6 +138,7 @@ function cardAt(value: unknown): BotCard | null {
     // Absent on every card written before the option existed, and absent is
     // exactly the old behaviour: the renderer's ladder picks the shape.
     ...(card.bulletChoices === true ? { bulletChoices: true } : {}),
+    ...(openLabel.length > 0 ? { openLabel } : {}),
   };
 }
 

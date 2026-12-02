@@ -129,6 +129,16 @@ export interface BotCard {
    * means the ladder in `bot.render.ts` decides.
    */
   bulletChoices?: boolean;
+  /**
+   * What this card's list opener says, when the card renders as a list.
+   *
+   * A list hides its rows behind one button, and the sentence that opens a menu
+   * of dishes is not the sentence that opens a catalogue of collections. Absent
+   * on every card written before this existed, and absent means the shared
+   * `LIST_OPEN_LABEL` — so every card that already reads well keeps reading
+   * exactly as it does.
+   */
+  openLabel?: string;
 }
 
 /**

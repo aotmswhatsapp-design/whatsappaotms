@@ -20,7 +20,9 @@ import {
   BODY_CHARS,
   BUTTON_TITLE,
   HEADER_CHARS,
+  LIST_BUTTON_LABEL,
   MAX_BUTTONS,
+  MAX_LIST_ROWS,
   MAX_TAP_CARDS,
   TEXT_CHARS,
 } from "@/lib/bots/limits";
@@ -245,6 +247,31 @@ export function CardEditor({
               disabled={disabled}
               onCheckedChange={(on) => patch({ bulletChoices: on })}
             />
+          </div>
+        ) : null}
+
+        {/* Only where a list is actually sent: bullets replace the list, and
+            past ten options the fallback is numbered text. */}
+        {visible > MAX_BUTTONS &&
+        visible <= MAX_LIST_ROWS &&
+        card.bulletChoices !== true ? (
+          <div className="mt-2 min-w-0">
+            <Label htmlFor="card-open-label">List opener</Label>
+            <input
+              id="card-open-label"
+              className={cn(FIELD, "mt-1.5")}
+              disabled={disabled}
+              maxLength={LIST_BUTTON_LABEL}
+              placeholder="More Options"
+              spellCheck
+              value={card.openLabel ?? ""}
+              onChange={(event) => patch({ openLabel: event.target.value })}
+            />
+            <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">
+              The button the customer taps to open these {visible} options. Blank
+              sends the shared {"More Options"}. {(card.openLabel ?? "").length}/
+              {LIST_BUTTON_LABEL}
+            </p>
           </div>
         ) : null}
 

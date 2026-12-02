@@ -102,6 +102,11 @@ export interface BotCard {
    * visible. Mirrors `Backend/src/bots/bot.card.ts`.
    */
   bulletChoices?: boolean;
+  /**
+   * What this card's list opener says, when it renders as a list. Blank means
+   * the shared "More Options". Mirrors `Backend/src/bots/bot.card.ts`.
+   */
+  openLabel?: string;
 }
 
 /**

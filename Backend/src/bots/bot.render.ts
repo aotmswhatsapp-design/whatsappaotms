@@ -28,6 +28,8 @@ import {
  * an opener button, which is fine for a menu of products and wrong for a menu of
  * five categories the customer should read at once; such a card sets
  * `bulletChoices`, and gets the options as a bullet list in the body instead.
+ * A card that keeps the list can still name its opener — `openLabel` — because
+ * one button reading More Options is not what every catalogue wants to say.
  */
 
 /** Meta's interactive payload, as the Graph call sends it. */
@@ -152,7 +154,7 @@ export function renderCard(
         ...(heading ? { header: heading } : {}),
         body: { text: bodyText(info, card) },
         action: {
-          button: fit(LIST_OPEN_LABEL, LIST_BUTTON_LABEL),
+          button: openerOf(card),
           sections: [
             {
               rows: buttons.map((button) => ({
@@ -167,6 +169,17 @@ export function renderCard(
   }
 
   return { kind: "text", body: numbered(info, buttons) };
+}
+
+/**
+ * The label on this card's list opener.
+ *
+ * `fit` answers with an empty line for text that is only spaces, and Meta
+ * refuses an empty opener, so a blank falls back to the shared label rather
+ * than being sent as nothing.
+ */
+function openerOf(card: BotCard): string {
+  return fit(card.openLabel?.trim() || LIST_OPEN_LABEL, LIST_BUTTON_LABEL);
 }
 
 /** The message body, which cannot be empty: Meta rejects a blank one. */

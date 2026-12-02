@@ -20,6 +20,9 @@ export const BUTTON_TITLE = 20;
 /** Rows across a list message. */
 export const MAX_LIST_ROWS = 10;
 
+/** The label on a list's opener — one line, and not one of the rows. */
+export const LIST_BUTTON_LABEL = 20;
+
 /** The sentence above the buttons. */
 export const BODY_CHARS = 1024;
 
